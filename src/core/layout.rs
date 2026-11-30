@@ -128,7 +128,7 @@ const SCRAMBLE_SLOT_MAX: f64 = 240.0;
 // that size; the width is the height times the widest diagram shape (csTimer's
 // widest canvas is ~2.1:1).
 /// Share of the window's linear size (√area), never below `min`.
-const DIAGRAM_OF_SIZE: f64 = 0.3;
+const DIAGRAM_OF_SIZE: f64 = 0.2;
 /// The widest diagram the box must fit without clipping the picture.
 const DIAGRAM_ASPECT: f64 = 2.1;
 const DIAGRAM_MIN: f64 = 90.0;
@@ -495,13 +495,13 @@ mod tests {
     #[test]
     fn scales_the_diagram_with_the_room_and_sheds_it_where_there_is_none() {
         // Both dimensions follow the window's linear size, √(w × h).
-        assert_eq!(plan(900.0, 540.0).diagram_max_height, 209.0);
-        assert_eq!(plan(900.0, 540.0).diagram_max_width, 404.0);
-        assert_eq!(plan(1600.0, 900.0).diagram_max_height, 360.0);
-        assert_eq!(plan(1600.0, 900.0).diagram_max_width, 756.0);
+        assert_eq!(plan(900.0, 540.0).diagram_max_height, 139.0);
+        assert_eq!(plan(900.0, 540.0).diagram_max_width, 293.0);
+        assert_eq!(plan(1600.0, 900.0).diagram_max_height, 240.0);
+        assert_eq!(plan(1600.0, 900.0).diagram_max_width, 504.0);
         // Stacked under the timer, the content width is the limit.
-        assert_eq!(plan(360.0, 700.0).diagram_max_width, 312.0);
-        assert_eq!(plan(360.0, 700.0).diagram_max_height, 151.0);
+        assert_eq!(plan(360.0, 700.0).diagram_max_width, 211.0);
+        assert_eq!(plan(360.0, 700.0).diagram_max_height, 100.0);
         // A narrow, short window still sheds it entirely.
         assert_eq!(plan(360.0, 294.0).diagram_placement, DiagramPlacement::None);
         assert_eq!(plan(360.0, BREAKPOINTS.short_max).diagram_max_width, 0.0);
@@ -604,22 +604,22 @@ mod tests {
 
     #[test]
     fn scales_the_box_with_the_window_instead_of_a_fixed_cap() {
-        assert_eq!(plan(640.0, 360.0).diagram_max_width, 302.0);
-        assert_eq!(plan(640.0, 360.0).diagram_max_height, 144.0);
-        assert_eq!(plan(800.0, 540.0).diagram_max_height, 197.0);
-        assert_eq!(plan(800.0, 540.0).diagram_max_width, 414.0);
-        assert_eq!(plan(1600.0, 500.0).diagram_max_width, 473.0);
-        assert_eq!(plan(1600.0, 500.0).diagram_max_height, 225.0);
-        assert_eq!(plan(360.0, 700.0).diagram_max_width, 312.0);
-        assert_eq!(plan(1600.0, 900.0).diagram_max_width, 756.0);
+        assert_eq!(plan(640.0, 360.0).diagram_max_width, 202.0);
+        assert_eq!(plan(640.0, 360.0).diagram_max_height, 96.0);
+        assert_eq!(plan(800.0, 540.0).diagram_max_height, 131.0);
+        assert_eq!(plan(800.0, 540.0).diagram_max_width, 276.0);
+        assert_eq!(plan(1600.0, 500.0).diagram_max_width, 376.0);
+        assert_eq!(plan(1600.0, 500.0).diagram_max_height, 179.0);
+        assert_eq!(plan(360.0, 700.0).diagram_max_width, 211.0);
+        assert_eq!(plan(1600.0, 900.0).diagram_max_width, 504.0);
     }
 
     #[test]
     fn sizes_the_box_from_the_window_area_so_rotating_keeps_it() {
         let landscape = plan(640.0, 360.0);
         let portrait = plan(360.0, 640.0);
-        assert_eq!(landscape.diagram_max_height, 144.0);
-        assert_eq!(portrait.diagram_max_height, 144.0);
+        assert_eq!(landscape.diagram_max_height, 96.0);
+        assert_eq!(portrait.diagram_max_height, 96.0);
         assert_eq!(landscape.diagram_max_width, portrait.diagram_max_width);
         assert_eq!(
             plan(1600.0, 900.0).diagram_max_height,
@@ -641,24 +641,24 @@ mod tests {
         let short = plan(1920.0, 360.0);
         assert_eq!(short.diagram_placement, DiagramPlacement::Wide);
         assert_eq!(short.diagram_max_height, (360.0_f64 * 0.45).round());
-        assert_eq!(plan(640.0, 360.0).diagram_max_height, 144.0);
+        assert_eq!(plan(640.0, 360.0).diagram_max_height, 96.0);
     }
 
     #[test]
     fn keeps_growing_on_a_very_large_window() {
         let big = plan(3840.0, 2160.0);
         assert_eq!(big.diagram_placement, DiagramPlacement::Wide);
-        assert_eq!(big.diagram_max_height, 864.0);
-        assert_eq!(big.diagram_max_width, 1814.0);
+        assert_eq!(big.diagram_max_height, 576.0);
+        assert_eq!(big.diagram_max_width, 1210.0);
     }
 
     #[test]
     fn clamps_the_stacked_width_to_the_content_it_has() {
         let stacked = plan(800.0, 1280.0);
         assert_eq!(stacked.diagram_placement, DiagramPlacement::TallNarrow);
-        assert_eq!(stacked.diagram_max_height, 304.0);
-        assert_eq!(stacked.diagram_max_width, 638.0);
-        assert_eq!(plan(360.0, 700.0).diagram_max_width, 360.0 - 48.0);
+        assert_eq!(stacked.diagram_max_height, 202.0);
+        assert_eq!(stacked.diagram_max_width, 425.0);
+        assert_eq!(plan(360.0, 1600.0).diagram_max_width, 360.0 - 48.0);
     }
 
     #[test]
@@ -671,8 +671,8 @@ mod tests {
         );
         assert_eq!(plan.diagram_placement, DiagramPlacement::Wide);
         assert_eq!(plan.timer_px, 95.0);
-        assert_eq!(plan.diagram_max_height, 206.0);
-        assert_eq!(plan.diagram_max_width, 397.0);
+        assert_eq!(plan.diagram_max_height, 137.0);
+        assert_eq!(plan.diagram_max_width, 288.0);
         assert_eq!(
             layout_for(
                 1280.0,
@@ -681,7 +681,7 @@ mod tests {
                 UNIT_SCALES
             )
             .diagram_max_width,
-            638.0
+            425.0
         );
     }
 
