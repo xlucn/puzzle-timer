@@ -24,7 +24,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use crate::core::i18n::{MessageKey, t_group, t_section, t0};
-use crate::core::layout::BREAKPOINTS;
+use crate::core::layout::{BREAKPOINTS, SIDEBAR_MAX_PX};
 use crate::core::scramble_types::{ScrambleGroup, scramble_groups, scramble_sections};
 
 /// The group a type belongs to.
@@ -115,7 +115,7 @@ pub fn open(parent: &impl IsA<gtk::Widget>, current: &str, on_pick: impl Fn(&str
         .sidebar_position(gtk::PackType::Start)
         .sidebar_width_fraction(0.4)
         .min_sidebar_width(220.0)
-        .max_sidebar_width(320.0)
+        .max_sidebar_width(SIDEBAR_MAX_PX)
         .sidebar_width_unit(adw::LengthUnit::Px)
         .show_content(true)
         .hexpand(true)

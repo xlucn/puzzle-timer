@@ -76,9 +76,6 @@ impl App {
         if self.split.is_collapsed() != plan.drawer {
             self.split.set_collapsed(plan.drawer);
         }
-        if (self.split.max_sidebar_width() - plan.sidebar_max).abs() > f64::EPSILON {
-            self.split.set_max_sidebar_width(plan.sidebar_max);
-        }
         self.timer_view.set_font_size(plan.timer_px);
         self.panel.set_font_size(plan.scramble_px);
         self.panel

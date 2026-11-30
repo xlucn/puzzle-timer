@@ -199,7 +199,7 @@ pub fn build_window(application: &adw::Application) {
         .sidebar(&times.widget)
         .sidebar_position(gtk::PackType::Start)
         .min_sidebar_width(BREAKPOINTS.sidebar_min)
-        .max_sidebar_width(320.0)
+        .max_sidebar_width(SIDEBAR_MAX_PX)
         .sidebar_width_unit(adw::LengthUnit::Px)
         .show_sidebar(true)
         .build();

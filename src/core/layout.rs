@@ -65,6 +65,11 @@ pub const BREAKPOINTS: Breakpoints = Breakpoints {
     min_height: 294.0,
 };
 
+/// `maxSidebarWidth` — the sidebar's cap, in logical px. A cap, not a
+/// threshold: it holds at every width, so it is a constant rather than a band,
+/// and both the window's sidebar and the type picker's use it.
+pub const SIDEBAR_MAX_PX: f64 = 320.0;
+
 /// How far the timer's start target is inset from the window edges, in logical
 /// px. libadwaita's drawer swipe strip is 32 px wide, so this leaves its outer
 /// half to the swipe and gives the inner half to the timer: a press inside the
@@ -131,7 +136,7 @@ const DIAGRAM_MIN: f64 = 90.0;
 const DIAGRAM_MAX_OF_HEIGHT: f64 = 0.45;
 /// The readout's own width in em — four digits at the tabular figures'
 /// advance (`0.00`) — which the picture may not take from it beside the timer.
-const DIAGRAM_READOUT_RESERVE: f64 = 2.5;
+const DIAGRAM_READOUT_RESERVE_EM: f64 = 2.5;
 /// The box's own end margin, which its size request does not carry.
 const DIAGRAM_BOX_INSET: f64 = 16.0;
 /// Room for the panel's own margins when it may use the content width.
@@ -213,8 +218,6 @@ pub struct LayoutPlan {
     pub scramble_px: f64,
     /// `maxContentHeight` of the scramble slot.
     pub scramble_max_height: f64,
-    /// `maxSidebarWidth` — the sidebar's cap; the same 320 at every width.
-    pub sidebar_max: f64,
     /// Where the diagram sits, or `None` when this window has no room for it.
     pub diagram_placement: DiagramPlacement,
     /// The diagram box's cap: the box is pinned to this and the picture fits
@@ -254,6 +257,27 @@ fn readout_px(width: f64, height: f64) -> f64 {
     by_width
         .min(height * READOUT_OF_HEIGHT)
         .clamp(READOUT_MIN, READOUT_MAX)
+}
+
+/// The scramble text's size for a readout, before the user's scale: a share of
+/// the readout, floored at the size it had before the curve so a phone does not
+/// get 13.5 px.
+fn scramble_px(readout: f64) -> f64 {
+    (readout * SCRAMBLE_OF_READOUT).max(SCRAMBLE_MIN)
+}
+
+/// The diagram's box for a window, before the user's scale: the height follows
+/// the window's linear size — √(width × height) — so a portrait and a landscape
+/// window of the same area get the same picture, and only a window far wider
+/// than it is tall (past 2.25:1) is clamped by its height. The width is the
+/// height times the widest shape the box must fit.
+fn diagram_box(width: f64, height: f64) -> (f64, f64) {
+    let box_height = (width * height)
+        .sqrt()
+        .mul_add(DIAGRAM_OF_SIZE, 0.0)
+        .max(DIAGRAM_MIN)
+        .min(height * DIAGRAM_MAX_OF_HEIGHT);
+    (box_height * DIAGRAM_ASPECT, box_height)
 }
 
 /// The layout for a window size (logical px), with the measured content area
@@ -311,18 +335,9 @@ pub fn layout_for(
         DiagramPlacement::TallNarrow
     };
 
-    // The picture's box follows the window's linear size — the square root of
-    // its area — so a portrait and a landscape window of the same area get the
-    // same picture. Only a window far wider than it is tall (past 2.25:1) is
-    // clamped by its height.
     let readout = readout_px(w, h);
     let timer_px = (readout * timer_scale).round();
-    let diagram_box_height = (w * h)
-        .sqrt()
-        .mul_add(DIAGRAM_OF_SIZE, 0.0)
-        .max(DIAGRAM_MIN)
-        .min(h * DIAGRAM_MAX_OF_HEIGHT);
-    let diagram_box_width = diagram_box_height * DIAGRAM_ASPECT;
+    let (diagram_box_width, diagram_box_height) = diagram_box(w, h);
     // The box only takes room nothing else claims: beside the timer it leaves
     // the readout its own width, the split view's room for a docked sidebar and
     // its own end margin; stacked it stays inside the content's margins.
@@ -330,7 +345,7 @@ pub fn layout_for(
         w - BREAKPOINTS.sidebar_min
     } else {
         w
-    } - timer_px * DIAGRAM_READOUT_RESERVE
+    } - timer_px * DIAGRAM_READOUT_RESERVE_EM
         - DIAGRAM_BOX_INSET;
     let diagram_room = if diagram_placement == DiagramPlacement::Wide {
         wide_room
@@ -344,9 +359,8 @@ pub fn layout_for(
         (diagram_box_width.min(diagram_room.max(1.0)) * diagram_scale).round()
     };
 
-    // One curve, two readouts: the scramble text follows the timer's size but
-    // never drops below the size it had before the curve.
-    let scramble_size = (readout * SCRAMBLE_OF_READOUT).max(SCRAMBLE_MIN);
+    // One curve, two readouts.
+    let scramble_size = scramble_px(readout);
 
     LayoutPlan {
         // The width band is the whole rule: at ≤540 the window is too narrow
@@ -366,7 +380,6 @@ pub fn layout_for(
         )
         .mul_add(scramble_scale, 0.0)
         .round(),
-        sidebar_max: 320.0, // pinned at every width
         diagram_placement,
         diagram_max_width: if diagram_placement == DiagramPlacement::None {
             0.0
@@ -407,19 +420,6 @@ mod tests {
         // …and every window small enough for the second row is also a drawer.
         assert!(plan(400.0, 540.0).selector_row);
         assert!(plan(400.0, 540.0).drawer);
-    }
-
-    #[test]
-    fn pins_the_sidebar_at_320_at_every_width() {
-        for (w, h) in [
-            (400.0, 540.0),
-            (1199.0, 800.0),
-            (1200.0, 800.0),
-            (1600.0, 800.0),
-            (3000.0, 1600.0),
-        ] {
-            assert_eq!(plan(w, h).sidebar_max, 320.0);
-        }
     }
 
     #[test]
