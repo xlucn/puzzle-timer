@@ -8,7 +8,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 This release focuses on packaging. The app is now packaged in [AUR].
-Github Actions publishes a nightly build on every push to `main`.
+Github Actions publishes a nightly build for Linux and Windows.
 
 ### Added
 
@@ -28,10 +28,8 @@ Github Actions publishes a nightly build on every push to `main`.
 
 ## [0.4.0] — 2026-11-14
 
-This release is dedicated to porting the programming language to Rust. The UI,
-features and data compatibility are kept the same. No new features.
-
-The TypeScript version is frozen on branch `legacy`.
+The app is now written in Rust. The UI, features and data compatibility are
+kept the same.
 
 ## [0.3.0] — 2026-11-10
 
