@@ -42,8 +42,8 @@ fn hint_visible(content_overflows: bool, expanded: bool, at_bottom: bool) -> boo
     content_overflows && !expanded && !at_bottom
 }
 
-fn at_scroll_bottom(value: f64, upper: f64, page_size: f64) -> bool {
-    value + page_size >= upper - OVERFLOW_EPSILON
+fn at_scroll_bottom(value: f64, upper: f64, page_size: f64, line_height: f64) -> bool {
+    value + page_size >= upper - line_height.max(1.0) * 0.5
 }
 
 fn scramble_font_px(base: f64, expanded: bool) -> f64 {
@@ -460,6 +460,7 @@ impl ScramblePanel {
                 adjustment.value(),
                 adjustment.upper(),
                 adjustment.page_size(),
+                self.text.create_pango_layout(Some("Mg")).pixel_size().1 as f64,
             ),
         );
         if self.expand_hint.is_visible() != show_hint {
@@ -656,9 +657,10 @@ mod tests {
         assert!(!hint_visible(true, false, true));
         assert!(!hint_visible(false, false, false));
         assert!(!hint_visible(true, true, false));
-        assert!(!at_scroll_bottom(0.0, 200.0, 100.0));
-        assert!(at_scroll_bottom(100.0, 200.0, 100.0));
-        assert!(at_scroll_bottom(99.8, 200.0, 100.0));
+        assert!(!at_scroll_bottom(0.0, 200.0, 100.0, 18.0));
+        assert!(!at_scroll_bottom(90.0, 200.0, 100.0, 18.0));
+        assert!(at_scroll_bottom(91.0, 200.0, 100.0, 18.0));
+        assert!(at_scroll_bottom(100.0, 200.0, 100.0, 18.0));
     }
 
     #[test]
