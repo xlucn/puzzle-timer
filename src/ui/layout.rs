@@ -92,6 +92,22 @@ impl App {
         }
     }
 
+    pub(super) fn toggle_scramble_expanded(&self) {
+        self.set_scramble_expanded(!self.scramble_expanded.get());
+    }
+
+    /// Give the scramble text the whole content area, or put the timer and the
+    /// diagram back. The text only offers this while it has hidden lines; the
+    /// caller decides that in `ScramblePanel`, which owns the scroll.
+    pub(super) fn set_scramble_expanded(&self, expanded: bool) {
+        if expanded == self.scramble_expanded.get() {
+            return;
+        }
+        self.scramble_expanded.set(expanded);
+        self.panel.set_expanded(expanded);
+        self.start_area.set_visible(!expanded);
+    }
+
     /// Move the scramble controls between the header and the bottom bar. All
     /// three travel together and the type title stays the header's title
     /// widget at every width, so no widget ever changes parents twice.

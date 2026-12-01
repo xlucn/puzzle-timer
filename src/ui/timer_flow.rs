@@ -76,6 +76,11 @@ impl App {
         let focused = !matches!(snapshot.state, TimerState::Idle | TimerState::Stopped);
         self.cancel_inspection
             .set_visible(snapshot.state == TimerState::Inspecting);
+        // The timer owns the view: an expanded scramble would otherwise leave
+        // the content area blank when the panel hides for arming.
+        if focused {
+            self.set_scramble_expanded(false);
+        }
         if focused == self.chrome_hidden.get() {
             return;
         }

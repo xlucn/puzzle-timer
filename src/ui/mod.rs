@@ -188,6 +188,7 @@ struct App {
     header: adw::HeaderBar,
     selector_bar: gtk::Box,
     content: adw::ToolbarView,
+    start_area: gtk::Overlay,
     start_target: gtk::Box,
     cancel_inspection: gtk::Button,
     main_content: gtk::Box,
@@ -216,6 +217,8 @@ struct App {
     /// clamp keeps a stale, wider allocation from undoing the tier the band
     /// already chose.
     layout_band: Cell<(f64, f64)>,
+    /// The scramble text took the content area from the timer and diagram.
+    scramble_expanded: Cell<bool>,
     /// The timer owns the view (arming through solving).
     chrome_hidden: Cell<bool>,
     sidebar_was_shown: Cell<bool>,

@@ -93,6 +93,7 @@ pub enum MessageKey {
     TimerHintRunning,
     ScrambleGenerating,
     ScrambleDiagram,
+    ScrambleClickToExpand,
     ScrambleNew,
     ScrambleCopy,
     ScrambleCopied,
@@ -284,7 +285,7 @@ pub enum MessageKey {
 impl MessageKey {
     /// Every key, in declaration order: what the template generator and the
     /// catalog tests walk.
-    pub const ALL: [MessageKey; 215] = [
+    pub const ALL: [MessageKey; 216] = [
         MessageKey::AppName,
         MessageKey::AppAboutComments,
         MessageKey::AppAboutBuiltWith,
@@ -314,6 +315,7 @@ impl MessageKey {
         MessageKey::TimerHintRunning,
         MessageKey::ScrambleGenerating,
         MessageKey::ScrambleDiagram,
+        MessageKey::ScrambleClickToExpand,
         MessageKey::ScrambleNew,
         MessageKey::ScrambleCopy,
         MessageKey::ScrambleCopied,

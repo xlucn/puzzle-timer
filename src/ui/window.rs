@@ -247,6 +247,11 @@ pub fn build_window(application: &adw::Application) {
     );
     let worker = ScrambleWorker::spawn(random::random_seed());
 
+    {
+        let slot = Rc::clone(&slot);
+        panel.connect_toggle(move || with_app(&slot, |app| app.toggle_scramble_expanded()));
+    }
+
     let app = Rc::new(App {
         slot: Rc::clone(&slot),
         state,
@@ -264,6 +269,7 @@ pub fn build_window(application: &adw::Application) {
         header: header.clone(),
         selector_bar,
         content: content.clone(),
+        start_area: start_area.clone(),
         start_target: start_target.clone(),
         cancel_inspection: cancel_inspection.clone(),
         main_content,
@@ -285,6 +291,7 @@ pub fn build_window(application: &adw::Application) {
         selectors_in_row: Cell::new(false),
         placed_diagram: Cell::new(None),
         layout_band: Cell::new((0.0, f64::MAX)),
+        scramble_expanded: Cell::new(false),
         chrome_hidden: Cell::new(false),
         sidebar_was_shown: Cell::new(true),
         start_area_inset: Cell::new(-1),

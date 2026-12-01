@@ -14,6 +14,7 @@ Github Actions publishes a nightly build on every push to `main`.
 
 - Meson build system.
 - Flatpak manifest files.
+- Click to expand long scramble texts.
 
 ### Fixed
 

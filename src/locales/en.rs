@@ -50,6 +50,9 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::TimerHintRunning => Message::Text("Press any key or tap to stop"),
         MessageKey::ScrambleGenerating => Message::Text("Generating scramble…"),
         MessageKey::ScrambleDiagram => Message::Text("Scramble diagram"),
+        MessageKey::ScrambleClickToExpand => {
+            Message::Text("Scroll to show. Click or tap to expand")
+        }
         MessageKey::ScrambleNew => Message::Text("New scramble"),
         MessageKey::ScrambleCopy => Message::Text("Copy the scramble (Ctrl+C)"),
         MessageKey::ScrambleCopied => Message::Text("Scramble copied"),

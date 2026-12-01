@@ -25,10 +25,39 @@ use crate::core::i18n::{MessageKey, Param, t, t0};
 /// The panel's own vertical margins, outside its measured height.
 const PANEL_MARGIN_TOP: i32 = 8;
 const PANEL_MARGIN_BOTTOM: i32 = 4;
+const PANEL_SPACING: i32 = 6;
 
 /// "Not decided yet": every cap starts unset and the first layout pass fills it
 /// in before the window is presented.
 const UNSET: i32 = -1;
+
+/// How much taller than its viewport the text must be before the panel offers
+/// to expand it. Sub-pixel layout noise must not turn a fitting scramble into
+/// a click target.
+const OVERFLOW_EPSILON: f64 = 0.5;
+/// A modest readability boost when the scramble owns the whole content area.
+const EXPANDED_FONT_SCALE: f64 = 1.25;
+
+fn hint_visible(content_overflows: bool, expanded: bool, at_bottom: bool) -> bool {
+    content_overflows && !expanded && !at_bottom
+}
+
+fn at_scroll_bottom(value: f64, upper: f64, page_size: f64) -> bool {
+    value + page_size >= upper - OVERFLOW_EPSILON
+}
+
+fn scramble_font_px(base: f64, expanded: bool) -> f64 {
+    if expanded {
+        base * EXPANDED_FONT_SCALE
+    } else {
+        base
+    }
+}
+
+/// Whether the text is taller than the slot it was given.
+fn overflows(upper: f64, page_size: f64) -> bool {
+    upper > page_size + OVERFLOW_EPSILON
+}
 
 /// A declared size as `GdkPaintable` can report it. csTimer declares some
 /// images with a fractional size (4x4 is 526×392.667) while the intrinsic
@@ -179,6 +208,8 @@ pub struct ScramblePanel {
     pub image: gtk::Overlay,
     text: gtk::Label,
     scroll: gtk::ScrolledWindow,
+    overlay: gtk::Overlay,
+    expand_hint: gtk::Button,
     spinner: adw::Spinner,
     status: gtk::Label,
     warm_error: gtk::Label,
@@ -193,8 +224,17 @@ pub struct ScramblePanel {
     picture_aspect: Cell<f64>,
     diagram_max_width: Cell<f64>,
     diagram_max_height: Cell<f64>,
+    base_font_px: Cell<f64>,
+    /// The slot height the layout curve asked for, restored when collapsed.
+    scroll_limit: Cell<i32>,
     chrome_visible: Cell<bool>,
     spinning: Cell<bool>,
+    /// The text is taller than its slot, so a click can show all of it.
+    expandable: Cell<bool>,
+    /// The caller gave the text the whole content area.
+    expanded: Cell<bool>,
+    /// The caller's toggle, run when the text is clicked.
+    on_toggle: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 impl ScramblePanel {
@@ -205,6 +245,7 @@ impl ScramblePanel {
             .wrap(true)
             .selectable(false)
             .xalign(0.5)
+            .valign(gtk::Align::Center)
             .justify(gtk::Justification::Center)
             .max_width_chars(UNSET)
             .build();
@@ -233,6 +274,7 @@ impl ScramblePanel {
             .spacing(8)
             .halign(gtk::Align::Center)
             .valign(gtk::Align::Center)
+            .can_target(false)
             .visible(false)
             .build();
         status_row.append(&spinner);
@@ -247,11 +289,23 @@ impl ScramblePanel {
 
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&scroll));
+
         overlay.add_overlay(&status_row);
+
+        // The text hint is itself the touch-friendly, screen-reader labeled
+        // control; it shares the bottom edge without claiming layout height.
+        let expand_hint = gtk::Button::builder()
+            .label(t0(MessageKey::ScrambleClickToExpand))
+            .css_classes(["caption", "scramble-expand-hint"])
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::End)
+            .visible(false)
+            .build();
+        overlay.add_overlay(&expand_hint);
 
         let widget = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
+            .spacing(PANEL_SPACING)
             .margin_top(PANEL_MARGIN_TOP)
             .margin_bottom(PANEL_MARGIN_BOTTOM)
             .margin_start(18)
@@ -281,27 +335,143 @@ impl ScramblePanel {
             .build();
         diagram_box.add_overlay(&picture);
 
-        Rc::new(Self {
-            widget,
-            image: diagram_box,
-            text,
-            scroll,
-            spinner,
-            status,
-            warm_error,
-            status_row,
-            picture,
-            diagram_spacer,
-            font: FontSize::new(".scramble-text"),
-            last_text: RefCell::new(None),
-            current_svg: RefCell::new(None),
-            picture_ready: Cell::new(false),
-            picture_aspect: Cell::new(0.0),
-            diagram_max_width: Cell::new(-1.0),
-            diagram_max_height: Cell::new(-1.0),
-            chrome_visible: Cell::new(true),
-            spinning: Cell::new(false),
+        Rc::new_cyclic(|weak: &std::rc::Weak<Self>| {
+            // A click expands the text only when there is more of it than the
+            // slot shows; the gesture sits on the scroller so it also works
+            // when the label itself is shorter than the allocation.
+            let click = gtk::GestureClick::new();
+            click.set_button(1);
+            {
+                let weak = weak.clone();
+                click.connect_released(move |_, _, _, _| {
+                    if let Some(panel) = weak.upgrade() {
+                        panel.activate_toggle();
+                    }
+                });
+            }
+            scroll.add_controller(click);
+
+            {
+                let weak = weak.clone();
+                expand_hint.connect_clicked(move |_| {
+                    if let Some(panel) = weak.upgrade() {
+                        panel.activate_toggle();
+                    }
+                });
+            }
+
+            // The adjustment knows when the label outgrows its viewport, both
+            // after a new scramble and after the slot's cap changes.
+            {
+                let weak = weak.clone();
+                scroll.vadjustment().connect_changed(move |_| {
+                    if let Some(panel) = weak.upgrade() {
+                        panel.update_expandable();
+                    }
+                });
+            }
+            {
+                let weak = weak.clone();
+                scroll.vadjustment().connect_value_changed(move |_| {
+                    if let Some(panel) = weak.upgrade() {
+                        panel.update_expandable();
+                    }
+                });
+            }
+
+            Self {
+                widget,
+                image: diagram_box,
+                text,
+                scroll,
+                overlay,
+                expand_hint,
+                spinner,
+                status,
+                warm_error,
+                status_row,
+                picture,
+                diagram_spacer,
+                font: FontSize::new(".scramble-text"),
+                last_text: RefCell::new(None),
+                current_svg: RefCell::new(None),
+                picture_ready: Cell::new(false),
+                picture_aspect: Cell::new(0.0),
+                diagram_max_width: Cell::new(-1.0),
+                diagram_max_height: Cell::new(-1.0),
+                base_font_px: Cell::new(0.0),
+                scroll_limit: Cell::new(UNSET),
+                chrome_visible: Cell::new(true),
+                spinning: Cell::new(false),
+                expandable: Cell::new(false),
+                expanded: Cell::new(false),
+                on_toggle: RefCell::new(None),
+            }
         })
+    }
+
+    /// The caller's toggle, run when the text is clicked while it has more
+    /// content than the slot shows (or while expanded, to collapse it).
+    pub fn connect_toggle(&self, f: impl Fn() + 'static) {
+        *self.on_toggle.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Give the text the whole content area, or return it to the layout
+    /// curve's slot. The caller hides the timer and diagram meanwhile.
+    pub fn set_expanded(&self, expanded: bool) {
+        if expanded == self.expanded.get() {
+            return;
+        }
+        self.expanded.set(expanded);
+        self.apply_font_size();
+        self.widget.set_vexpand(expanded);
+        self.overlay.set_vexpand(expanded);
+        self.scroll.set_vexpand(expanded);
+        let height = if expanded {
+            UNSET
+        } else {
+            self.scroll_limit.get()
+        };
+        if self.scroll.max_content_height() != height {
+            self.scroll.set_max_content_height(height);
+        }
+        self.update_expandable();
+    }
+
+    fn activate_toggle(&self) {
+        if !self.expandable.get() {
+            return;
+        }
+        if let Some(toggle) = self.on_toggle.borrow().as_ref() {
+            toggle();
+        }
+    }
+
+    /// Recompute whether the text has anything hidden. Expanded counts as
+    /// expandable too, so the same click can put the timer back.
+    fn update_expandable(&self) {
+        let adjustment = self.scroll.vadjustment();
+        let content_overflows = overflows(adjustment.upper(), adjustment.page_size());
+        let expandable = self.expanded.get() || content_overflows;
+        let show_hint = hint_visible(
+            content_overflows,
+            self.expanded.get(),
+            at_scroll_bottom(
+                adjustment.value(),
+                adjustment.upper(),
+                adjustment.page_size(),
+            ),
+        );
+        if self.expand_hint.is_visible() != show_hint {
+            self.expand_hint.set_visible(show_hint);
+        }
+        if expandable == self.expandable.get() {
+            return;
+        }
+        self.expandable.set(expandable);
+        let cursor = expandable.then_some("pointer");
+        self.scroll.set_cursor_from_name(cursor);
+        self.expand_hint.set_cursor_from_name(cursor);
     }
 
     /// Redraw for the feed state: the scramble on screen (or its ghost), the
@@ -391,17 +561,27 @@ impl ScramblePanel {
         // calls this on every frame, and an unchanged value must not queue a
         // resize and keep the frame clock running.
         let height = max_content_height.round() as i32;
+        self.scroll_limit.set(height);
         if self.text.max_width_chars() != max_width_chars {
             self.text.set_max_width_chars(max_width_chars);
         }
-        if self.scroll.max_content_height() != height {
-            self.scroll.set_max_content_height(height);
+        let applied = if self.expanded.get() { UNSET } else { height };
+        if self.scroll.max_content_height() != applied {
+            self.scroll.set_max_content_height(applied);
         }
     }
 
     /// The scramble text's font size — the curve times the user's scale.
     pub fn set_font_size(&self, px: f64) {
-        self.font.set(px);
+        self.base_font_px.set(px);
+        self.apply_font_size();
+    }
+
+    fn apply_font_size(&self) {
+        self.font.set(scramble_font_px(
+            self.base_font_px.get(),
+            self.expanded.get(),
+        ));
     }
 
     /// The diagram box's cap for this window. Only the box's size request
@@ -452,7 +632,34 @@ impl ScramblePanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_font_shorthand, rewrite_svg};
+    use super::{
+        at_scroll_bottom, expand_font_shorthand, hint_visible, overflows, rewrite_svg,
+        scramble_font_px,
+    };
+
+    #[test]
+    fn offers_expansion_only_when_the_text_has_hidden_lines() {
+        assert!(!overflows(100.0, 100.0));
+        assert!(!overflows(100.2, 100.0));
+        assert!(overflows(101.0, 100.0));
+    }
+
+    #[test]
+    fn expands_the_scramble_font_without_changing_its_base_size() {
+        assert_eq!(scramble_font_px(18.0, false), 18.0);
+        assert_eq!(scramble_font_px(18.0, true), 22.5);
+    }
+
+    #[test]
+    fn hides_the_overlapping_hint_when_the_scroll_reaches_the_end() {
+        assert!(hint_visible(true, false, false));
+        assert!(!hint_visible(true, false, true));
+        assert!(!hint_visible(false, false, false));
+        assert!(!hint_visible(true, true, false));
+        assert!(!at_scroll_bottom(0.0, 200.0, 100.0));
+        assert!(at_scroll_bottom(100.0, 200.0, 100.0));
+        assert!(at_scroll_bottom(99.8, 200.0, 100.0));
+    }
 
     #[test]
     fn expands_the_font_shorthand_cstimer_emits() {
