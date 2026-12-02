@@ -1,13 +1,11 @@
-# Development builds: a tarball of the Meson install tree and a Flatpak
-# bundle for x86_64 and aarch64, attached to one rolling pre-release rather
-# than published as a release per version.
+# Development builds: Linux tarballs and Flatpaks for x86_64/aarch64, plus an
+# x86_64 Windows bundle, attached to one rolling pre-release rather than
+# published as a release per version.
 #
-# Both architectures build natively. The tarball builds on Ubuntu 26.04, whose
-# GTK 4.22, libadwaita 1.9 and JavaScriptCore 6 are what the app needs; the
-# Flatpak builds inside org.gnome.Platform//51, whose newer libraries take the
-# place of the distribution packages and bundle no engine. No Arch container is
-# involved and nothing is cross-compiled: `ubuntu-26.04-arm` is an arm64
-# machine.
+# Both Linux architectures build natively. The tarball builds on Ubuntu 26.04,
+# and the Flatpak builds inside org.gnome.Platform//51. The Windows job uses
+# MSVC GTK/libadwaita and V8, because JavaScriptCoreGTK is not packaged for
+# Windows. No Linux architecture is cross-compiled.
 #
 # The version lives in Cargo.toml only (AGENTS.md invariant 8), and every push
 # to `main` builds the same unreleased version, so the artifact names carry the
@@ -72,6 +70,25 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
           echo "Cargo.toml says $version; artifacts are named puzzle-timer-$label$suffix-*"
+
+  # Compile this platform-independent UI resource on Linux, where Blueprint is
+  # packaged, and hand it to the native Windows build.
+  windows-blueprint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile the Windows UI resource
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y blueprint-compiler
+          mkdir windows-blueprint
+          blueprint-compiler compile src/ui/solve_editor.blp \
+            --output windows-blueprint/solve_editor.ui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: puzzle-timer-windows-blueprint
+          path: windows-blueprint/solve_editor.ui
+          if-no-files-found: error
 
   tarball:
     needs: version
@@ -159,11 +176,135 @@ jobs:
           arch: ${{ matrix.arch }}
           cache-key: flatpak-${{ matrix.arch }}-${{ github.sha }}
 
+  windows:
+    needs: [version, windows-blueprint]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: puzzle-timer-windows-blueprint
+          path: windows-blueprint
+
+      - name: Build the MSVC GTK runtime
+        shell: pwsh
+        run: |
+          uv tool install gvsbuild
+          $toolBin = (uv tool dir --bin).Trim()
+          $env:Path = "$toolBin;$env:Path"
+          gvsbuild build gtk4 libadwaita adwaita-icon-theme gettext
+
+      - name: Configure the Windows build environment
+        shell: pwsh
+        run: |
+          $gtk = "C:\gtk-build\gtk\x64\release"
+          if (!(Test-Path "$gtk\bin\pkg-config.exe")) {
+            throw "gvsbuild did not install its MSVC runtime at $gtk"
+          }
+          "PUZZLE_TIMER_BLUEPRINT_DIR=$PWD\windows-blueprint" >> $env:GITHUB_ENV
+          "PKG_CONFIG=$gtk\bin\pkg-config.exe" >> $env:GITHUB_ENV
+          "PKG_CONFIG_PATH=$gtk\lib\pkgconfig" >> $env:GITHUB_ENV
+          "PATH=$gtk\bin;$env:PATH" >> $env:GITHUB_ENV
+          "LIB=$gtk\lib;$env:LIB" >> $env:GITHUB_ENV
+          "INCLUDE=$gtk\include;$gtk\include\cairo;$gtk\include\glib-2.0;$gtk\include\gobject-introspection-1.0;$gtk\lib\glib-2.0\include;$env:INCLUDE" >> $env:GITHUB_ENV
+          if ('${{ needs.version.outputs.suffix }}' -ne '') {
+            "PUZZLE_TIMER_VERSION=${{ needs.version.outputs.label }}" >> $env:GITHUB_ENV
+          }
+
+      - name: Test with V8 and sweep every scramble type
+        shell: pwsh
+        run: |
+          cargo test --locked --target x86_64-pc-windows-msvc --features v8-engine
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sweep = cargo run --locked --release --target x86_64-pc-windows-msvc --features v8-engine --bin scramble_sweep
+          if ($LASTEXITCODE -ne 0 -or $sweep -notmatch 'OK=206 empty=0 images=177 failures=0 total=206') {
+            throw "The V8 engine did not pass the 206-type scramble sweep: $sweep"
+          }
+          cargo build --locked --release --target x86_64-pc-windows-msvc --features v8-engine --bin puzzle-timer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build and package the portable Windows bundle
+        shell: pwsh
+        run: |
+          $label = '${{ needs.version.outputs.label }}'
+          $suffix = '${{ needs.version.outputs.suffix }}'
+          $gtk = 'C:\gtk-build\gtk\x64\release'
+          $stage = Join-Path $PWD 'stage\puzzle-timer'
+          $bin = Join-Path $stage 'bin'
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          Copy-Item 'target\x86_64-pc-windows-msvc\release\puzzle-timer.exe' $bin
+          Copy-Item "$gtk\bin\*.dll" $bin
+          if (Test-Path "$gtk\bin\gdk-pixbuf-query-loaders.exe") {
+            Copy-Item "$gtk\bin\gdk-pixbuf-query-loaders.exe" $bin
+          }
+
+          foreach ($relative in @(
+            'share\gtk-4.0', 'share\glib-2.0\schemas', 'share\icons',
+            'share\themes', 'share\locale', 'share\libadwaita-1',
+            'lib\gdk-pixbuf-2.0',
+            'lib\gtk-4.0', 'lib\gio\modules'
+          )) {
+            $source = Join-Path $gtk $relative
+            if (Test-Path $source) {
+              $destination = Join-Path $stage $relative
+              New-Item -ItemType Directory -Force (Split-Path $destination) | Out-Null
+              Copy-Item $source $destination -Recurse -Force
+            }
+          }
+          New-Item -ItemType Directory -Force (Join-Path $stage 'share\icons') | Out-Null
+          Copy-Item 'data\icons\hicolor' (Join-Path $stage 'share\icons\hicolor') -Recurse -Force
+
+          $catalog = Get-ChildItem 'target\x86_64-pc-windows-msvc\release\build\puzzle-timer-*\out\locale' -Directory | Select-Object -First 1
+          if (!$catalog) { throw 'Cargo did not produce the gettext catalogs' }
+          Copy-Item $catalog.FullName (Join-Path $bin 'locale') -Recurse -Force
+
+          @'
+          @echo off
+          setlocal
+          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-puzzle-timer.ps1" %*
+          '@ | Set-Content (Join-Path $stage 'run-puzzle-timer.cmd') -Encoding ascii
+
+          @'
+          $ErrorActionPreference = 'Stop'
+          $root = $PSScriptRoot
+          $bin = Join-Path $root 'bin'
+          $env:PATH = "$bin;$env:PATH"
+          $env:GTK_DATA_PREFIX = $root
+          $env:GTK_EXE_PREFIX = $root
+          $env:GSETTINGS_SCHEMA_DIR = Join-Path $root 'share\glib-2.0\schemas'
+          $loaderDir = Join-Path $root 'lib\gdk-pixbuf-2.0\2.10.0\loaders'
+          $loaderQuery = Join-Path $bin 'gdk-pixbuf-query-loaders.exe'
+          if ((Test-Path $loaderQuery) -and (Test-Path $loaderDir)) {
+            $cache = Join-Path $root 'lib\gdk-pixbuf-2.0\2.10.0\loaders.cache'
+            $modules = Get-ChildItem $loaderDir -Filter '*.dll' | ForEach-Object FullName
+            if ($modules) {
+              & $loaderQuery $modules | Set-Content $cache -Encoding ascii
+              $env:GDK_PIXBUF_MODULE_FILE = $cache
+            }
+          }
+          & (Join-Path $bin 'puzzle-timer.exe') @args
+          exit $LASTEXITCODE
+          '@ | Set-Content (Join-Path $stage 'run-puzzle-timer.ps1') -Encoding utf8
+
+          Compress-Archive -Path "$stage\*" -DestinationPath "puzzle-timer-$label$suffix-windows-x86_64.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-windows-x86_64
+          path: puzzle-timer-*-windows-x86_64.zip
+          if-no-files-found: error
+
   # The rolling pre-release. Every build job must finish first, so this waits
   # for their files; a pull request still builds but must not touch it, and a
   # version tag goes to `release` instead.
   publish:
-    needs: [version, tarball, flatpak]
+    needs: [version, tarball, flatpak, windows]
     if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
@@ -192,6 +333,7 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-$arch.tar.gz" "out/puzzle-timer$suffix-$arch.tar.gz"
             mv "dist/puzzle-timer-$label$suffix-$arch.flatpak" "out/puzzle-timer$suffix-$arch.flatpak"
           done
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer$suffix-windows-x86_64.zip"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
 
           {
@@ -201,6 +343,7 @@ jobs:
             echo
             echo "- \`puzzle-timer$suffix-x86_64.tar.gz\` and \`puzzle-timer$suffix-aarch64.tar.gz\` — the files they install into \`/usr\`"
             echo "- \`puzzle-timer$suffix-x86_64.flatpak\` and \`puzzle-timer$suffix-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
+            echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; run \`run-puzzle-timer.cmd\`"
             echo
             echo "A development build, not a release: it may be broken and carries no changelog."
           } > notes.md
@@ -217,7 +360,7 @@ jobs:
   # A `v*` tag: the same files, named after the version, with that version's
   # CHANGELOG section as the notes.
   release:
-    needs: [version, tarball, flatpak]
+    needs: [version, tarball, flatpak, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -262,6 +405,7 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-$arch.tar.gz" "out/puzzle-timer-$version-$arch.tar.gz"
             mv "dist/puzzle-timer-$label$suffix-$arch.flatpak" "out/puzzle-timer-$version-$arch.flatpak"
           done
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer-$version-windows-x86_64.zip"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
 
           if gh release view "$tag" >/dev/null 2>&1; then

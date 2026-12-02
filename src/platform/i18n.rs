@@ -11,6 +11,7 @@
 //! decides; an explicit choice pins one of the catalogs we ship.
 
 use std::ffi::{CStr, CString, c_char};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use crate::core::i18n::{Language, Translator};
@@ -23,11 +24,26 @@ const DOMAIN: &str = "puzzle-timer";
 /// `build.rs` compiles every `po/*.po` into `OUT_DIR/locale`, which is what
 /// `cargo run` reads. A Meson build passes the installed catalog directory, so
 /// the binary it installs finds `$prefix/share/puzzle-timer/locale` instead.
-fn locale_dir() -> &'static str {
-    option_env!("PUZZLE_TIMER_LOCALEDIR").unwrap_or(concat!(env!("OUT_DIR"), "/locale"))
+fn locale_dir() -> PathBuf {
+    if let Some(directory) = option_env!("PUZZLE_TIMER_LOCALEDIR") {
+        return PathBuf::from(directory);
+    }
+
+    // A portable Windows bundle places its catalogs beside the executable;
+    // a source-tree `cargo run` falls back to Cargo's generated directory.
+    #[cfg(windows)]
+    if let Some(directory) = std::env::current_exe()
+        .ok()
+        .and_then(|executable| executable.parent().map(|parent| parent.join("locale")))
+        .filter(|directory| directory.is_dir())
+    {
+        return directory;
+    }
+
+    PathBuf::from(env!("OUT_DIR")).join("locale")
 }
 
-// glibc keeps the pointers it is given, not copies, so these have to outlive
+// gettext keeps the pointers it is given, not copies, so these have to outlive
 // the call that installs them.
 fn domain() -> &'static CString {
     static DOMAIN_C: OnceLock<CString> = OnceLock::new();
@@ -36,11 +52,14 @@ fn domain() -> &'static CString {
 
 fn directory() -> &'static CString {
     static DIRECTORY: OnceLock<CString> = OnceLock::new();
-    DIRECTORY.get_or_init(|| CString::new(locale_dir()).expect("the locale path has no NUL"))
+    DIRECTORY.get_or_init(|| {
+        CString::new(locale_dir().to_string_lossy().as_bytes()).expect("the locale path has no NUL")
+    })
 }
 
+#[cfg_attr(windows, link(name = "intl"))]
 unsafe extern "C" {
-    // libintl, from libc on a glibc system. glib wraps the lookup
+    // libintl on Windows and libc on glibc systems. glib wraps the lookup
     // (`g_dgettext`), but neither it nor libc exposes the binding calls.
     fn bindtextdomain(domain: *const c_char, dirname: *const c_char) -> *mut c_char;
     fn bind_textdomain_codeset(domain: *const c_char, codeset: *const c_char) -> *mut c_char;

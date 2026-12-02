@@ -268,7 +268,7 @@ mod tests {
         local.tm_mon = month as libc::c_int - 1;
         local.tm_mday = day;
         local.tm_isdst = -1;
-        unsafe { libc::mktime(&mut local) as f64 * 1000.0 }
+        crate::core::calendar::mktime_local(&mut local) as f64 * 1000.0
     }
 
     fn solve(id: u64, created_at_ms: f64) -> Solve {

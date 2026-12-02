@@ -1,9 +1,9 @@
-//! One thread owns the JavaScriptCore context.
+//! One thread owns the JavaScript engine context.
 //!
-//! JSC contexts are neither `Send` nor `Sync`, and a 4x4 random-state scramble
-//! can take a second, so the engine lives on a dedicated thread (invariant 4).
-//! The UI sends plain-data jobs and receives plain-data results; it never
-//! evaluates JS from the main thread.
+//! Engine contexts are thread-bound, and a 4x4 random-state scramble can take
+//! a second, so the engine lives on a dedicated thread (invariant 4). The UI
+//! sends plain-data jobs and receives plain-data results; it never evaluates
+//! JS from the main thread.
 //!
 //! The result channel is an `async_channel` because glib 0.22 no longer carries
 //! its own `MainContext::channel`; the UI drains it with
@@ -58,7 +58,7 @@ impl ScrambleWorker {
         let handle = std::thread::Builder::new()
             .name("scramble".into())
             .spawn(move || {
-                let engine = DefaultEngine::new(&seed);
+                let mut engine = DefaultEngine::new(&seed);
                 while let Ok(message) = job_rx.recv() {
                     let job = match message {
                         Message::Job(job) => job,
@@ -70,7 +70,7 @@ impl ScrambleWorker {
                     } else {
                         &job.type_id
                     };
-                    let result = match &engine {
+                    let result = match &mut engine {
                         Ok(engine) => engine.generate(
                             generator,
                             job.length,

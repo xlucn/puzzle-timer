@@ -23,9 +23,17 @@ Everything here assumes a source checkout. For what the app *is*, see the
 - **Fedora:** `sudo dnf install rust cargo gtk4-devel libadwaita-devel javascriptcoregtk6.0-devel pkgconf-pkg-config blueprint-compiler gettext meson`
 - **Debian/Ubuntu:** `sudo apt install rustc cargo libgtk-4-dev libadwaita-1-dev libjavascriptcoregtk-6.0-dev pkg-config blueprint-compiler gettext meson`
 
-The distribution packages must be new enough to carry GTK 4.22, libadwaita 1.9
-and JavaScriptCore 6. Older releases cannot build the app. It has only been
-run on Linux.
+The Linux packages must be new enough to carry GTK 4.22, libadwaita 1.9 and
+JavaScriptCore 6. These source-build instructions are for Linux; the Windows
+CI bundle uses the V8 engine and the MSVC GTK stack described below.
+
+## Windows CI bundle
+
+GitHub Actions builds an x86_64 MSVC bundle with GTK 4, libadwaita, V8 and the
+gettext catalogs. JavaScriptCoreGTK is not available in the Windows GTK runtime,
+so this target selects the parity-checked V8 backend with `--features v8-engine`.
+The zip includes the GTK runtime and catalogs; extract it and launch
+`run-puzzle-timer.cmd`.
 
 ## Build and run
 
@@ -76,6 +84,15 @@ get the debug profile, which is what a bare `meson setup builddir` builds.
 The install step is the only one that needs Meson, and it runs
 `cargo build --locked`, so `Cargo.lock` decides the dependency versions. The
 verification probe (`scramble_sweep`) stays a `cargo` target.
+
+## Windows CI bundle
+
+GitHub Actions builds an x86_64 MSVC bundle with GTK 4, libadwaita, V8 and the
+gettext catalogs. JavaScriptCoreGTK is not available in the Windows GTK runtime,
+so this target selects the already parity-checked V8 backend with
+`--features v8-engine`. The zip includes the GTK runtime; launch
+`run-puzzle-timer.cmd`. The first draft has not been tested locally—check the
+artifact produced by GitHub Actions.
 
 ### Uninstalling
 

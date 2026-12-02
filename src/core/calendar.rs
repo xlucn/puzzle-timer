@@ -2,7 +2,8 @@
 //!
 //! The v0.3.0 app got its civil-time rules from JavaScript's `Date`, i.e. from
 //! the C library's local-time conversion. This module keeps that algorithm —
-//! `localtime_r`/`mktime` through the `libc` crate — instead of parsing a
+//! `localtime_r`/`mktime` (or Windows CRT equivalents) through the `libc` crate
+//! — instead of parsing a
 //! time-zone database in Rust, so day boundaries, DST and `Date`'s field
 //! normalisation behave exactly as they did. It opens no files of its own and
 //! touches no GTK or JSC.
@@ -11,6 +12,25 @@
 //! the caller's business, not this module's.
 
 use libc::{c_int, time_t, tm};
+
+#[cfg(windows)]
+#[link(name = "ucrt")]
+unsafe extern "C" {
+    #[link_name = "_mktime64"]
+    fn windows_mktime(local: *mut tm) -> time_t;
+}
+
+/// Convert local civil fields to epoch seconds with the platform C runtime.
+pub(crate) fn mktime_local(local: &mut tm) -> time_t {
+    #[cfg(windows)]
+    {
+        unsafe { windows_mktime(local) }
+    }
+    #[cfg(not(windows))]
+    {
+        unsafe { libc::mktime(local) }
+    }
+}
 
 /// Local civil time at an instant: the fields a date formatter needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,8 +52,11 @@ pub fn civil_time(epoch_ms: f64) -> CivilTime {
     // still that day.
     let seconds = (epoch_ms / 1000.0).floor() as time_t;
     let mut local: tm = unsafe { std::mem::zeroed() };
-    let result = unsafe { libc::localtime_r(&seconds, &mut local) };
-    if result.is_null() {
+    #[cfg(windows)]
+    let converted = unsafe { libc::localtime_s(&mut local, &seconds) } == 0;
+    #[cfg(not(windows))]
+    let converted = !unsafe { libc::localtime_r(&seconds, &mut local) }.is_null();
+    if !converted {
         // Local time is unavailable for this instant (no TZ database); fall
         // back to UTC-like fields rather than panicking inside a timer.
         return CivilTime {
@@ -69,7 +92,7 @@ fn midnight(year: i32, month: u32, day: i32) -> f64 {
     local.tm_isdst = -1;
     // `mktime` normalises out-of-range fields (day 32 → next month) and picks
     // the offset in force at that local midnight, exactly like `new Date(y,m,d)`.
-    let seconds = unsafe { libc::mktime(&mut local) };
+    let seconds = mktime_local(&mut local);
     seconds as f64 * 1000.0
 }
 

@@ -1,14 +1,20 @@
 //! The scramble boundary: the vendored `cstimer_module` bundle, its host
-//! shim, and the JSC context that owns them.
+//! shim, and the engine context that owns them.
 //!
 //! The engine is deliberately confined to this module. JSC is the default
 //! because it links the system library and keeps the executable small; a V8
 //! backend (the `v8` crate) is the alternative, and swapping it must only
 //! touch this module — `core/` and `ui/` never see an engine.
 
-pub mod jsc;
+mod host;
+pub mod worker;
 
-pub use jsc::Payload;
+#[cfg(not(feature = "v8-engine"))]
+pub mod jsc;
+#[cfg(feature = "v8-engine")]
+pub mod v8_engine;
+
+pub use host::Payload;
 
 /// What the rest of the app needs from whichever engine is compiled in.
 pub trait ScrambleEngine: Sized {
@@ -17,7 +23,7 @@ pub trait ScrambleEngine: Sized {
 
     /// Generate one scramble, optionally with its SVG diagram.
     fn generate(
-        &self,
+        &mut self,
         type_id: &str,
         length: u32,
         pre_scramble: &str,
@@ -25,16 +31,20 @@ pub trait ScrambleEngine: Sized {
     ) -> Result<Payload, String>;
 }
 
-/// The engine this build uses. JSC now; a V8 build would alias its own type.
+/// The engine selected for this build.
+#[cfg(not(feature = "v8-engine"))]
 pub type DefaultEngine = jsc::Engine;
+#[cfg(feature = "v8-engine")]
+pub type DefaultEngine = v8_engine::Engine;
 
+#[cfg(not(feature = "v8-engine"))]
 impl ScrambleEngine for jsc::Engine {
     fn new(seed: &str) -> Result<Self, String> {
         jsc::Engine::new(seed)
     }
 
     fn generate(
-        &self,
+        &mut self,
         type_id: &str,
         length: u32,
         pre_scramble: &str,
@@ -44,4 +54,19 @@ impl ScrambleEngine for jsc::Engine {
     }
 }
 
-pub mod worker;
+#[cfg(feature = "v8-engine")]
+impl ScrambleEngine for v8_engine::Engine {
+    fn new(seed: &str) -> Result<Self, String> {
+        v8_engine::Engine::new(seed)
+    }
+
+    fn generate(
+        &mut self,
+        type_id: &str,
+        length: u32,
+        pre_scramble: &str,
+        with_image: bool,
+    ) -> Result<Payload, String> {
+        self.scramble(type_id, length, pre_scramble, with_image)
+    }
+}

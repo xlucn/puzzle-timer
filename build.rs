@@ -1,9 +1,9 @@
 //! The two build steps outside Cargo: Blueprint templates and gettext catalogs.
 //!
 //! `blueprint-compiler` and `msgfmt` (gettext) must be on `PATH` — Arch:
-//! `blueprint-compiler` and `gettext`. Both write into `OUT_DIR`, so the
-//! source tree never carries a generated file and `cargo build` alone stays
-//! enough to run the app.
+//! `blueprint-compiler` and `gettext`. A Windows CI build can provide the
+//! platform-independent compiled Blueprint through `PUZZLE_TIMER_BLUEPRINT_DIR`.
+//! Both outputs live in `OUT_DIR`, so the source tree carries no generated UI.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,9 +21,23 @@ fn main() {
 }
 
 fn compile_blueprints(out_dir: &Path) {
+    println!("cargo:rerun-if-env-changed=PUZZLE_TIMER_BLUEPRINT_DIR");
+    let precompiled = std::env::var_os("PUZZLE_TIMER_BLUEPRINT_DIR").map(PathBuf::from);
     for (source, target) in BLUEPRINTS {
         println!("cargo:rerun-if-changed={source}");
         let output = out_dir.join(target);
+        if let Some(directory) = &precompiled {
+            let input = directory.join(target);
+            println!("cargo:rerun-if-changed={}", input.display());
+            std::fs::copy(&input, &output).unwrap_or_else(|error| {
+                panic!(
+                    "could not copy precompiled Blueprint {} to {}: {error}",
+                    input.display(),
+                    output.display()
+                )
+            });
+            continue;
+        }
         let status = Command::new("blueprint-compiler")
             .args(["compile", source, "--output"])
             .arg(&output)

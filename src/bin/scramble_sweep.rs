@@ -1,5 +1,5 @@
-//! Generate every one of the 206 catalogue scrambles through the real JSC
-//! bridge and report the counts. This is the health check for the engine
+//! Generate every one of the 206 catalogue scrambles through the selected JS
+//! engine and report the counts. This is the health check for the engine
 //! boundary, matching the engine probes' sweep contract.
 //!
 //! `--dump` prints only the `id<TAB>json-string` lines the engine probes
@@ -17,7 +17,7 @@ fn main() -> std::process::ExitCode {
     let dump = std::env::args().any(|argument| argument == "--dump");
     let total = SCRAMBLE_TYPES.len();
 
-    let engine = DefaultEngine::new("42").expect("JavaScriptCore context");
+    let mut engine = DefaultEngine::new("42").expect("scramble engine");
 
     let mut ok = 0usize;
     let mut empty = 0usize;

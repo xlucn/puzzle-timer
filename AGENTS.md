@@ -62,15 +62,17 @@ cutover and describe the Rust app; keep them in step by hand, not generated.
   **`libadwaita`** (not `gtk`/`adw`). `v1_10` is *not* a feature of
   libadwaita-rs 0.9.2; the app uses no 1.10-only accessor (`Adw.Sidebar` is
   1.9). The GTK feature is a build floor, not a used API: no 4.24-gated
-  symbol appears in `src/`, and CI builds the tarball on Ubuntu 26.04, whose
-  GTK is 4.22. Features are cumulative, so a newer system GTK is still fine.
+  symbol appears in `src/`, and CI builds the Linux tarball on Ubuntu 26.04,
+  whose GTK is 4.22. Windows CI uses gvsbuild's MSVC GTK/libadwaita runtime.
+  Features are cumulative, so a newer system GTK is still fine.
 - **Scramble engine** JavaScriptCore 6 (`javascriptcoregtk-6.0`), through the
   eight-function FFI proven in `tools/rust-embed/probe-jsc`. **JSC is the
   default for binary size**; **V8** (the `v8` crate) is the alternative when a
-  self-contained engine is preferable to the system WebKit dependency. Both
-  live behind `src/scramble/`'s `ScrambleEngine`; `core/` and `ui/` never see
-  an engine. The packaging dependency is `webkitgtk-6.0`
-  (`libjavascriptcoregtk-6.0`).
+  self-contained engine is preferable to the system WebKit dependency. The
+  `v8-engine` feature selects V8; Windows CI uses it because JavaScriptCoreGTK
+  is unavailable there. Both live behind `src/scramble/`'s `ScrambleEngine`;
+  `core/` and `ui/` never see an engine. Linux packages depend on
+  `webkitgtk-6.0` (`libjavascriptcoregtk-6.0`).
 - **Module** vendored `cstimer_module` 0.1.5 (`vendor/cstimer_module.js`),
   GPL-3.0, evaluated with the host shim in `src/scramble/`.
 - **Core** pure Rust; `cargo test`.
@@ -205,16 +207,19 @@ src/
   `CHANGELOG.md` section — so the changelog has to be cut before the tag, and
   a tag without a section fails the `release` job instead of publishing
   commit subjects.
-- **CI builds x86_64 and aarch64 natively** on the `ubuntu-26.04` and
+- **CI builds Linux x86_64 and aarch64 natively** on the `ubuntu-26.04` and
   `ubuntu-26.04-arm` runners, both the tarball and the Flatpak: no Arch
-  container, no cross-compile. The tarball therefore inherits 26.04's glibc
+  container, no cross-compile. A separate native `windows-2025` job publishes
+  one x86_64 MSVC portable zip using V8 and gvsbuild; it is not a Windows
+  installer. The Linux tarball therefore inherits 26.04's glibc
   floor; lowering the `gtk4` feature below `v4_22` is what would let an older
   distribution build it. Anything but a `v*` tag is a development build: its
   files carry `-nightly` and the app reports the label as its version, which
   the Flatpak receives through the manifest's `build-options.env` because
-  `flatpak-builder` has no `--env`. Local builds are untouched.
-- **M16/M17** package the Rust binary; README/BUILD/AppStream work in those
-  blocks is hand-written prose, not generated.
+  `flatpak-builder` has no `--env`. Local Linux builds are untouched.
+- **M16/M17** package the Rust binary for AUR and Flatpak. The Windows x86_64
+  zip is a CI artifact, not an installer or package-manager submission.
+  README/BUILD/AppStream work remains hand-written prose, not generated.
 
 ## Commands
 
@@ -230,8 +235,9 @@ src/
   --state-dir=builddir/flatpak packaging/flatpak/io.github.xlucn.PuzzleTimer.json`
   — the local Flatpak; needs `org.gnome.Sdk//51` plus the rust-stable
   extension, and runs as `flatpak run io.github.xlucn.PuzzleTimer`.
-- `cargo run --bin scramble_sweep` — all 206 types through the real JSC
-  bridge; expect `206/206` and 177 images.
+- `cargo run --bin scramble_sweep` — all 206 types through the default JSC
+  bridge; expect `206/206` and 177 images. The Windows job runs it with
+  `--features v8-engine`.
 - `cargo run --bin i18n_pot` — rewrite `po/puzzle-timer.pot` from the English
   catalog after adding or rewording a string; then `msgmerge` it into each
   `po/*.po`.
@@ -259,9 +265,9 @@ src/
 
 ## Out of scope (agreed, do not add unprompted)
 
-Bluetooth smart cubes, virtual cube, solvers, and packaging beyond **M16**
-(AUR) and **M17** (Flatpak). Stackmat is a long-term goal
-(PLAN.md), not current work. **M19 (Vala)** is a comparison the user asked
-for after Rust ships — don't start it early. Deb and AppStream metadata
-remain closed; Flathub submission is M17's second half, after the local
-build works.
+Bluetooth smart cubes, virtual cube, solvers, installers, and packaging beyond
+**M16** (AUR), **M17** (Flatpak) and the CI-only Windows x86_64 zip. Stackmat
+is a long-term goal (PLAN.md), not current work. **M19 (Vala)** is a comparison
+the user asked for after Rust ships — don't start it early. Deb and AppStream
+metadata remain closed; Flathub submission is M17's second half, after the
+local build works.

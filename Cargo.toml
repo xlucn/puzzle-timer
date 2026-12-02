@@ -27,7 +27,8 @@ name = "i18n_pot"
 path = "src/bin/i18n_pot.rs"
 
 # JSC is the default engine: the executable links the system library and stays
-# small. A V8 backend (the `v8` crate) is the alternative; see src/scramble/.
+# small. The V8 backend is selected with `--features v8-engine` on platforms
+# without JavaScriptCore (the Windows CI build); see src/scramble/.
 [dependencies]
 gtk4 = { version = "0.11", features = ["v4_22"] }
 libadwaita = { version = "0.9", features = ["v1_9"] }
@@ -46,3 +47,8 @@ libc = "0.2"
 # OS entropy for the scramble seed: explicit CSPRNG rather than cstimer_module's
 # wall-clock fallback.
 getrandom = "0.3"
+v8 = { version = "=150.4.0", optional = true }
+
+[features]
+default = []
+v8-engine = ["dep:v8"]

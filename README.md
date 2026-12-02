@@ -63,15 +63,20 @@ Here is what is done by me, at the current stage:
 
 ### Packages
 
+#### Arch Linux
+
 This app is available in the AUR as [`puzzle-timer-git`](https://aur.archlinux.org/packages/puzzle-timer-git):
 
 ```sh
 yay -S puzzle-timer-git
 ```
 
-A Flatpak can be built and installed locally from the manifest in
-[`packaging/flatpak/`](./packaging/flatpak/); the steps are in
-[BUILD.md](./BUILD.md#flatpak). It is not on Flathub yet.
+#### Nightly builds
+
+GitHub Actions publishes nightly builds for
+- x86_64 Linux (glibc)
+- aarch64 Linux (glibc)
+- x86_64 Windows (MSVC)
 
 ### Build from source
 
@@ -89,6 +94,10 @@ meson setup build --buildtype=release --prefix=/usr
 meson compile -C build
 meson install -C build
 ```
+
+A Flatpak can be built and installed locally from the manifest in
+[`packaging/flatpak/`](./packaging/flatpak/); the steps are in
+[BUILD.md](./BUILD.md#flatpak). It is not on Flathub yet.
 
 ## Credits
 

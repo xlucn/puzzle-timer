@@ -563,13 +563,17 @@ impl Store {
     }
 }
 
-/// `XDG_DATA_HOME` when it is absolute, otherwise `~/.local/share`.
+/// `XDG_DATA_HOME` when absolute, otherwise the platform's user-data directory.
 fn data_home() -> PathBuf {
     if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
         let path = PathBuf::from(xdg);
         if path.is_absolute() {
             return path;
         }
+    }
+    #[cfg(windows)]
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local_app_data);
     }
     if let Some(home) = std::env::var_os("HOME") {
         return PathBuf::from(home).join(".local").join("share");

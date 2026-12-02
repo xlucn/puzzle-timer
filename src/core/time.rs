@@ -195,7 +195,7 @@ mod timestamp_tests {
         tm.tm_hour = hour;
         tm.tm_min = minute;
         tm.tm_isdst = -1;
-        unsafe { libc::mktime(&mut tm) as f64 * 1000.0 }
+        crate::core::calendar::mktime_local(&mut tm) as f64 * 1000.0
     }
 
     #[test]

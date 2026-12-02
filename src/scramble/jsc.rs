@@ -7,42 +7,8 @@
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::ptr;
 
+use super::host::{BUNDLE, Payload, SHIM, json_string};
 use serde_json::Value;
-
-/// The host shim: the Node-ish globals the Closure bundle's `isInNode` test
-/// checks, plus the two csTimer language strings it does not bundle.
-const SHIM: &str = r#"
-(function(){
-  var g = globalThis;
-  g.global = g;
-  g.process = {};
-  g.require = function(){ return {}; };
-  g.module = { exports: {} };
-  g.console = { log: function(){}, warn: function(){}, error: function(){} };
-
-  g.SCRAMBLE_NOOBST = [
-    ['turn the top face', 'turn the bottom face'],
-    ['turn the right face', 'turn the left face'],
-    ['turn the front face', 'turn the back face']
-  ];
-  g.SCRAMBLE_NOOBSS =
-    ' clockwise by 90 degrees,| counterclockwise by 90 degrees,| by 180 degrees,';
-
-  if (!String.prototype.substr) {
-    String.prototype.substr = function(start, len) {
-      var s = String(this);
-      start = start < 0 ? Math.max(s.length + start, 0) : Math.min(start, s.length);
-      if (len === undefined) return s.slice(start);
-      return s.slice(start, start + Math.max(len, 0));
-    };
-  }
-  return 'shim-ok';
-})()
-"#;
-
-/// The bundle is embedded so the packaged binary has no data-file dependency
-/// for scrambling; the source stays in `vendor/` for auditing.
-const BUNDLE: &str = include_str!("../../vendor/cstimer_module.js");
 
 type JsContextRef = *const c_void;
 type JsGlobalContextRef = *const c_void;
@@ -162,13 +128,6 @@ impl Drop for Context {
     }
 }
 
-/// One scramble and, when asked for, its SVG.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Payload {
-    pub scramble: String,
-    pub image: Option<String>,
-}
-
 /// A JSC context that already has the shim and the bundle loaded.
 pub struct Engine {
     context: Context,
@@ -238,11 +197,6 @@ impl Engine {
 
         Ok(Payload { scramble, image })
     }
-}
-
-/// JSON string literals are valid JavaScript string literals, quotes and all.
-fn json_string(text: &str) -> String {
-    serde_json::to_string(text).expect("strings are JSON-serialisable")
 }
 
 #[cfg(test)]

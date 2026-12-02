@@ -39,9 +39,10 @@ Rust app embeds the vendored bundle in **JavaScriptCore**, the engine that
 costs one system library and a small binary (2,758,944 B release, 1,982,432 B
 stripped at 0.4.0; the 614 KiB scaffold figure predates the UI port). The
 earlier V8-direct recommendation is kept as the **alternative**
-when a self-contained engine is worth the larger build and dependency
-surface; the app's engine sits behind `src/scramble/`'s `ScrambleEngine`, so
-the swap is local.
+when a self-contained engine is worth the larger build and dependency surface.
+The `v8-engine` Cargo feature selects it; the Windows build uses that feature
+because JavaScriptCoreGTK is unavailable there. Both engines sit behind
+`src/scramble/`'s `ScrambleEngine`.
 
 A second, independent argument for Rust is the binding quality: `gtk4-rs` is at
 0.11.5 (2026-09-20) and `libadwaita` at 0.9.2 (2026-07-07), both under the
