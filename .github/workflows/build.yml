@@ -278,7 +278,9 @@ jobs:
           New-Item -ItemType Directory -Force (Join-Path $stage 'share\icons') | Out-Null
           Copy-Item 'data\icons\hicolor' (Join-Path $stage 'share\icons\hicolor') -Recurse -Force
 
-          $catalog = Get-ChildItem 'target\x86_64-pc-windows-msvc\release\build\puzzle-timer-*\out\locale' -Directory | Select-Object -First 1
+          $catalog = Get-ChildItem 'target\x86_64-pc-windows-msvc\release\build' -Directory -Filter 'locale' -Recurse |
+            Where-Object { Test-Path (Join-Path $_.FullName 'zh_CN\LC_MESSAGES\puzzle-timer.mo') } |
+            Select-Object -First 1
           if (!$catalog) { throw 'Cargo did not produce the gettext catalogs' }
           Copy-Item $catalog.FullName (Join-Path $bin 'locale') -Recurse -Force
 
