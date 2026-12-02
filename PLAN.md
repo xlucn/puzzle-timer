@@ -1469,10 +1469,9 @@ AUR's own `.SRCINFO` is generated when it is needed
   gtk4's 54.0 MiB and libadwaita's 5.3 MiB, so a GNOME box already has it
   (Epiphany, Help) and a bare one pays it once. A V8 static build stays the
   alternative if that trade is ever wrong.
-- `makedepends=('rust' 'pkgconf' 'meson' 'git' 'gettext'
-  'blueprint-compiler')`: `rust` brings cargo, `git` is what a VCS source
-  needs, and gettext plus blueprint-compiler are the two steps `build.rs` runs
-  before Cargo compiles.
+- `makedepends=('rust' 'pkgconf' 'meson' 'git' 'gettext')`: `rust` brings
+  cargo, `git` is what a VCS source needs, and gettext compiles the catalogs
+  during `cargo build`.
 - `build()`/`package()` are `meson setup --buildtype=release --prefix=/usr` +
   `meson compile` + `DESTDIR="$pkgdir" meson install -C build`. Meson owns
   every path the package installs — binary, desktop entry, all three icon
@@ -1512,7 +1511,7 @@ hicolor-icon-theme) and the `ld-linux` false positive every Rust package gets.
 live at <https://aur.archlinux.org/packages/puzzle-timer-git> — maintainer
 `xlucn`, `provides`/`conflicts` on `puzzle-timer`, dependencies exactly
 `gtk4`, `libadwaita`, `webkitgtk-6.0`, makedeps `rust`, `pkgconf`, `meson`,
-`git`, `gettext`, `blueprint-compiler`. The `.SRCINFO` snapshot read from the
+`git`, `gettext`. The `.SRCINFO` snapshot read from the
 RPC says `0.4.0.r13.gd745f10-1`; that is only the state at push time, since
 `pkgver()` recomputes from the clone on every build, so a `-git` install
 tracks `main` and currently lands on the newer `r…` form. Nothing else gates
@@ -1619,8 +1618,8 @@ two release jobs. Pull requests build but publish nothing.
 
 Both architectures build **natively**, with no Arch container and no
 cross-compilation. The tarball runs on `ubuntu-26.04` and `ubuntu-26.04-arm`,
-installs GTK 4.22, libadwaita 1.9, JavaScriptCore 6, `blueprint-compiler`,
-Meson and a Rust toolchain from apt, and runs `cargo test --locked` before
+installs GTK 4.22, libadwaita 1.9, JavaScriptCore 6, Meson and a Rust toolchain
+from apt, and runs `cargo test --locked` before
 packaging. This works because the app's `gtk4` feature floor is `v4_22`: no
 4.24-gated symbol is used, so the newer crate feature was only a build
 constraint. The cost is a glibc floor of the 26.04 release, which is the

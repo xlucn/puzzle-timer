@@ -23,9 +23,8 @@ license=('GPL-3.0-or-later')
 # runs in the system JSC instead of a Rust-linked V8, which keeps the binary
 # at a couple of megabytes and makes this the one heavy dependency.
 depends=('gtk4' 'libadwaita' 'webkitgtk-6.0')
-# rust provides cargo; gettext compiles the catalogs and blueprint-compiler
-# the solve editor's template, both during `cargo build`.
-makedepends=('rust' 'pkgconf' 'meson' 'git' 'gettext' 'blueprint-compiler')
+# rust provides cargo and gettext compiles the catalogs during `cargo build`.
+makedepends=('rust' 'pkgconf' 'meson' 'git' 'gettext')
 provides=('puzzle-timer')
 conflicts=('puzzle-timer')
 source=("$pkgname::git+$url.git#branch=main")

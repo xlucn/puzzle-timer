@@ -71,29 +71,6 @@ jobs:
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
           echo "Cargo.toml says $version; artifacts are named puzzle-timer-$label$suffix-*"
 
-  # Compile this platform-independent UI resource on Linux, where Blueprint is
-  # packaged, and hand it to the native Windows build.
-  windows-blueprint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Compile the Windows UI resource
-        run: |
-          sudo apt-get update
-          # Blueprint resolves `using Gtk 4.0` and `using Adw 1` from their
-          # GObject introspection typelibs; the compiler package alone does not
-          # install those namespaces.
-          sudo apt-get install --no-install-recommends -y \
-            blueprint-compiler libgtk-4-dev libadwaita-1-dev
-          mkdir windows-blueprint
-          blueprint-compiler compile src/ui/solve_editor.blp \
-            --output windows-blueprint/solve_editor.ui
-      - uses: actions/upload-artifact@v7
-        with:
-          name: puzzle-timer-windows-blueprint
-          path: windows-blueprint/solve_editor.ui
-          if-no-files-found: error
-
   tarball:
     needs: version
     strategy:
@@ -110,7 +87,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            blueprint-compiler desktop-file-utils gettext gtk-update-icon-cache \
+            desktop-file-utils gettext gtk-update-icon-cache \
             libadwaita-1-dev libgtk-4-dev libjavascriptcoregtk-6.0-dev \
             meson ninja-build pkg-config rustc cargo
 
@@ -181,7 +158,7 @@ jobs:
           cache-key: flatpak-${{ matrix.arch }}-${{ github.sha }}
 
   windows:
-    needs: [version, windows-blueprint]
+    needs: version
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
@@ -191,11 +168,6 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
-      - uses: actions/download-artifact@v8
-        with:
-          name: puzzle-timer-windows-blueprint
-          path: windows-blueprint
-
       - name: Build the MSVC GTK runtime
         shell: pwsh
         run: |
@@ -211,7 +183,6 @@ jobs:
           if (!(Test-Path "$gtk\bin\pkg-config.exe")) {
             throw "gvsbuild did not install its MSVC runtime at $gtk"
           }
-          "PUZZLE_TIMER_BLUEPRINT_DIR=$PWD\windows-blueprint" >> $env:GITHUB_ENV
           "PKG_CONFIG=$gtk\bin\pkg-config.exe" >> $env:GITHUB_ENV
           "PKG_CONFIG_PATH=$gtk\lib\pkgconfig" >> $env:GITHUB_ENV
           "PATH=$gtk\bin;$env:PATH" >> $env:GITHUB_ENV

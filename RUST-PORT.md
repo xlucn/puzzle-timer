@@ -750,7 +750,7 @@ Separate from the dependency question, if the whole app moves to gtk4-rs
 
 | area | non-test lines | notes |
 |---|---|---|
-| `src/ui/` | 2 744 | rewrite against `gtk4` 0.11 / `libadwaita` 0.9 — see Blueprint below |
+| `src/ui/` | 2 744 | rewrite against `gtk4` 0.11 / `libadwaita` 0.9 — see Blueprint trial below |
 | `src/core/` | 2 152 | **portable as-is in spirit** — pure TS, no `gi:*`, 2 053 test lines |
 | root-level | 1 204 | `main.ts` etc. |
 | `src/platform/` | 625 | store + CSPRNG; 423 test lines |
@@ -768,7 +768,7 @@ produces it must stay off the UI thread (a `v8` `Isolate` on a worker thread,
 or the existing `worker_threads` shape reimplemented with a Rust thread +
 channel).
 
-### Blueprint (`.blp`) — free win in a rewrite, not worth it now
+### Blueprint (`.blp`) — evaluated in the Rust port, not retained
 
 [Blueprint](https://gitlab.gnome.org/exalm/blueprint) is GNOME's declarative
 markup for GTK4 widget trees; `blueprint-compiler` compiles `.blp` to the
@@ -812,8 +812,11 @@ and no hot-reload equivalent to `npm run dev`'s CSS reload. The AGENTS.md
 rules about adaptive widgets still apply unchanged — Blueprint draws the tree;
 it does not stop you reimplementing `Adw.Breakpoint` by hand.
 
-**Verdict:** adopt `.blp` for the static shell *if and when* a gtk4-rs rewrite
-happens; don't retrofit it into the node-gtk app.
+**Result:** a single static shell (`solve_editor.blp`) was tried during the
+gtk4-rs port, then reverted. It added a compiler prerequisite and a generated
+resource handoff to Windows CI for one small template; the current UI builds
+its widgets directly in Rust. Keep Blueprint out unless a broader use case
+justifies that extra toolchain and packaging path.
 
 ---
 

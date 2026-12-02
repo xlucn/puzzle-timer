@@ -14,14 +14,12 @@ Everything here assumes a source checkout. For what the app *is*, see the
 - **pkg-config**, which the Rust bindings use to find the libraries above.
 - **Meson 1.1 or newer** and **Ninja**, only to install the app; `cargo build`
   and `cargo run` do not need them.
-- **blueprint-compiler**, which turns `src/ui/*.blp` into the `.ui` the build
-  embeds; Cargo runs it, so a plain `cargo build` needs it too.
 - **gettext** (`msgfmt`), which compiles the catalogs in `po/` into the `.mo`
   the app reads; Cargo runs it as well.
 
-- **Arch:** `sudo pacman -S rust gtk4 libadwaita webkitgtk-6.0 pkgconf blueprint-compiler gettext meson`
-- **Fedora:** `sudo dnf install rust cargo gtk4-devel libadwaita-devel javascriptcoregtk6.0-devel pkgconf-pkg-config blueprint-compiler gettext meson`
-- **Debian/Ubuntu:** `sudo apt install rustc cargo libgtk-4-dev libadwaita-1-dev libjavascriptcoregtk-6.0-dev pkg-config blueprint-compiler gettext meson`
+- **Arch:** `sudo pacman -S rust gtk4 libadwaita webkitgtk-6.0 pkgconf gettext meson`
+- **Fedora:** `sudo dnf install rust cargo gtk4-devel libadwaita-devel javascriptcoregtk6.0-devel pkgconf-pkg-config gettext meson`
+- **Debian/Ubuntu:** `sudo apt install rustc cargo libgtk-4-dev libadwaita-1-dev libjavascriptcoregtk-6.0-dev pkg-config gettext meson`
 
 The Linux packages must be new enough to carry GTK 4.22, libadwaita 1.9 and
 JavaScriptCore 6. These source-build instructions are for Linux; the Windows

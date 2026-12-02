@@ -8,11 +8,6 @@
 //! above what you change. The time at the end of its row updates with the
 //! penalty, so the number always matches the choice, and DNF keeps the solved
 //! time in view as `DNF(12.34)`.
-//!
-//! The shell — dialog, header bar, scroller, list and the three rows that never
-//! change — is `solve_editor.blp`, compiled by `build.rs`. Text is not in the
-//! template: it comes from the catalogs here, and the two rows that depend on
-//! the solve are inserted between the time and penalty rows.
 
 use std::rc::Rc;
 
@@ -31,9 +26,6 @@ use crate::core::time::{Penalty, format_full_timestamp, format_solve};
 /// tops out at 198 characters — the tall row that still reads fine in the
 /// 480 px dialog — while 666wca starts at 269 and a 2–7 relay runs past 1000.
 const EXPAND_SCRAMBLE_ABOVE: usize = 200;
-
-/// The compiled form of `solve_editor.blp`.
-const LAYOUT: &str = include_str!(concat!(env!("OUT_DIR"), "/solve_editor.ui"));
 
 fn copy_button(text: &str, tooltip: MessageKey) -> gtk::Button {
     let button = gtk::Button::builder()
@@ -64,14 +56,6 @@ fn time_text(time_ms: f64, penalty: Option<Penalty>) -> String {
     }
 }
 
-/// A named object from `solve_editor.blp`. The template and this file are one
-/// unit, so a missing id is a bug in the pair, not a runtime condition.
-fn child<T: IsA<gtk::glib::Object>>(builder: &gtk::Builder, id: &str) -> T {
-    builder
-        .object(id)
-        .unwrap_or_else(|| panic!("solve_editor.blp has no `{id}`"))
-}
-
 /// Open the editor on `solve`; `on_save` gets the chosen penalty (`None` = OK)
 /// and the trimmed comment (`None` when empty).
 pub fn open(
@@ -80,43 +64,60 @@ pub fn open(
     number: usize,
     on_save: impl Fn(Option<Penalty>, Option<String>) + 'static,
 ) {
-    let builder = gtk::Builder::from_string(LAYOUT);
+    let dialog = adw::Dialog::builder()
+        .title(t(
+            MessageKey::ListEditTitle,
+            &[("number", Param::Number(number as f64))],
+        ))
+        .content_width(480)
+        .build();
 
-    let dialog: adw::Dialog = child(&builder, "solve_editor");
-    dialog.set_title(&t(
-        MessageKey::ListEditTitle,
-        &[("number", Param::Number(number as f64))],
-    ));
+    // Both title-button sides are off: that is how a dialog does away with its
+    // own close button, leaving Cancel and Save as the only ways out.
+    let header = adw::HeaderBar::builder()
+        .show_start_title_buttons(false)
+        .show_end_title_buttons(false)
+        .build();
+    let cancel = gtk::Button::with_label(&t0(MessageKey::CommonCancel));
+    let save = gtk::Button::builder()
+        .label(t0(MessageKey::CommonSave))
+        .css_classes(["suggested-action", "text-button"])
+        .build();
+    header.pack_start(&cancel);
+    header.pack_end(&save);
 
-    // Both title-button sides are off in the template: that is how a dialog
-    // does away with its own close button, leaving Cancel and Save as the only
-    // ways out.
-    let cancel: gtk::Button = child(&builder, "cancel");
-    cancel.set_label(&t0(MessageKey::CommonCancel));
-    let save: gtk::Button = child(&builder, "save");
-    save.set_label(&t0(MessageKey::CommonSave));
-
-    let rows: gtk::ListBox = child(&builder, "rows");
+    let rows = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
 
     // ---- time: display, updated by the toggles -----------------------------
-    let time_row: adw::ActionRow = child(&builder, "time_row");
-    time_row.set_title(&t0(MessageKey::ListTime));
-    let time_label: gtk::Label = child(&builder, "time_label");
-    time_label.set_label(&time_text(solve.time_ms, solve.penalty));
+    let time_label = gtk::Label::builder()
+        .label(time_text(solve.time_ms, solve.penalty))
+        .css_classes(["title-2", "numeric"])
+        .valign(gtk::Align::Center)
+        .build();
+    let time_row = adw::ActionRow::builder()
+        .title(t0(MessageKey::ListTime))
+        .build();
+    time_row.add_suffix(&time_label);
+    rows.append(&time_row);
 
     // ---- date and scramble: display-only history ---------------------------
     let date_text = format_full_timestamp(solve.created_at_ms);
     let date_row = property_row(MessageKey::ListDate, &date_text);
     date_row.add_suffix(&copy_button(&date_text, MessageKey::ListCopyDate));
-    rows.insert(&date_row, 1);
+    rows.append(&date_row);
 
     if !solve.scramble.is_empty() {
         let scramble_row = scramble_row(solve);
-        rows.insert(&scramble_row, 2);
+        rows.append(&scramble_row);
     }
 
     // ---- penalty: all three choices visible at a glance --------------------
-    let group: adw::ToggleGroup = child(&builder, "group");
+    let group = adw::ToggleGroup::builder()
+        .valign(gtk::Align::Center)
+        .build();
     for (index, key) in [
         MessageKey::ListPenaltyOk,
         MessageKey::ListPenaltyPlus2,
@@ -142,8 +143,11 @@ pub fn open(
         Some(Penalty::Dnf) => 2,
         None => 0,
     })));
-    let penalty_row: adw::ActionRow = child(&builder, "penalty_row");
-    penalty_row.set_title(&t0(MessageKey::ListPenalty));
+    let penalty_row = adw::ActionRow::builder()
+        .title(t0(MessageKey::ListPenalty))
+        .build();
+    penalty_row.add_suffix(&group);
+    rows.append(&penalty_row);
 
     {
         let time_label = time_label.clone();
@@ -156,10 +160,31 @@ pub fn open(
 
     // ---- comment -----------------------------------------------------------
     // Enter in the comment must not save and close: only Save does that.
-    let comment: adw::EntryRow = child(&builder, "comment");
-    comment.set_title(&t0(MessageKey::ListComment));
-    comment.set_text(&solve.comment.clone().unwrap_or_default());
+    let comment = adw::EntryRow::builder()
+        .title(t0(MessageKey::ListComment))
+        .text(solve.comment.clone().unwrap_or_default())
+        .build();
     comment.set_max_length(MAX_COMMENT_LENGTH as i32);
+    rows.append(&comment);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.set_margin_top(6);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    content.append(&rows);
+
+    let scroller = gtk::ScrolledWindow::builder()
+        .child(&content)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .vexpand(true)
+        .build();
+
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    toolbar.set_content(Some(&scroller));
+    dialog.set_child(Some(&toolbar));
 
     {
         let dialog = dialog.clone();

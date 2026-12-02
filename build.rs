@@ -1,55 +1,17 @@
-//! The two build steps outside Cargo: Blueprint templates and gettext catalogs.
+//! Compiles gettext catalogs for the app.
 //!
-//! `blueprint-compiler` and `msgfmt` (gettext) must be on `PATH` — Arch:
-//! `blueprint-compiler` and `gettext`. A Windows CI build can provide the
-//! platform-independent compiled Blueprint through `PUZZLE_TIMER_BLUEPRINT_DIR`.
-//! Both outputs live in `OUT_DIR`, so the source tree carries no generated UI.
+//! `msgfmt` (gettext) must be on `PATH` — Arch: `gettext`. Catalogs are written
+//! into `OUT_DIR`, so the source tree carries no generated files.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-/// Every `.blp` a widget loads, relative to the crate root.
-const BLUEPRINTS: &[(&str, &str)] = &[("src/ui/solve_editor.blp", "solve_editor.ui")];
 
 /// The text domain, which is also the name of each `.mo`.
 const DOMAIN: &str = "puzzle-timer";
 
 fn main() {
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR is set by Cargo"));
-    compile_blueprints(&out_dir);
     compile_catalogs(&out_dir);
-}
-
-fn compile_blueprints(out_dir: &Path) {
-    println!("cargo:rerun-if-env-changed=PUZZLE_TIMER_BLUEPRINT_DIR");
-    let precompiled = std::env::var_os("PUZZLE_TIMER_BLUEPRINT_DIR").map(PathBuf::from);
-    for (source, target) in BLUEPRINTS {
-        println!("cargo:rerun-if-changed={source}");
-        let output = out_dir.join(target);
-        if let Some(directory) = &precompiled {
-            let input = directory.join(target);
-            println!("cargo:rerun-if-changed={}", input.display());
-            std::fs::copy(&input, &output).unwrap_or_else(|error| {
-                panic!(
-                    "could not copy precompiled Blueprint {} to {}: {error}",
-                    input.display(),
-                    output.display()
-                )
-            });
-            continue;
-        }
-        let status = Command::new("blueprint-compiler")
-            .args(["compile", source, "--output"])
-            .arg(&output)
-            .status()
-            .unwrap_or_else(|error| {
-                panic!(
-                    "could not run blueprint-compiler ({error}).\n\
-                     It compiles {source}; install it to build, e.g. `pacman -S blueprint-compiler`."
-                )
-            });
-        assert!(status.success(), "blueprint-compiler failed on {source}");
-    }
 }
 
 /// Compiles every `po/<language>.po` into `OUT_DIR/locale`, the directory
