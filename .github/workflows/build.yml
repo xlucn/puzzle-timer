@@ -71,7 +71,11 @@ jobs:
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
           echo "Cargo.toml says $version; artifacts are named puzzle-timer-$label$suffix-*"
 
+  # TEMPORARY: validate the Windows bundle without spending time on Linux builds.
+  # Remove these gates once the Windows job is working; publication jobs will
+  # remain skipped while they depend on these disabled Linux artifacts.
   tarball:
+    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -117,6 +121,7 @@ jobs:
           path: puzzle-timer-*.tar.gz
 
   flatpak:
+    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -165,23 +170,61 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.13"
-      - name: Build the MSVC GTK runtime
+      - name: Install the prebuilt MSVC GTK runtime
         shell: pwsh
         run: |
-          uv tool install gvsbuild
-          $toolBin = (uv tool dir --bin).Trim()
-          $env:Path = "$toolBin;$env:Path"
-          gvsbuild build gtk4 libadwaita adwaita-icon-theme gettext
+          $url = 'https://github.com/wingtk/gvsbuild/releases/download/2026.10.0/GTK4_Gvsbuild_2026.10.0_x64.zip'
+          $expectedSha256 = '8005b860447e73b10c7f508b1f348e2b6390e01dd61fd5c617b8190a046022fe'
+          $archive = Join-Path $env:RUNNER_TEMP 'GTK4_Gvsbuild_2026.10.0_x64.zip'
+          $gtk = 'C:\gtk-build\gtk\x64\release'
+
+          curl.exe --fail --location --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw "Could not download the gvsbuild GTK archive (curl exit $LASTEXITCODE)" }
+
+          $actualSha256 = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "GTK archive SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
+          }
+
+          New-Item -ItemType Directory -Force $gtk | Out-Null
+          & 7z.exe x $archive "-o$gtk" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract the gvsbuild GTK archive (7z exit $LASTEXITCODE)" }
+
+          $requiredFiles = @(
+            "$gtk\bin\pkg-config.exe",
+            "$gtk\lib\pkgconfig\gtk4.pc",
+            "$gtk\lib\pkgconfig\libadwaita-1.pc",
+            "$gtk\lib\gtk-4.lib",
+            "$gtk\lib\adwaita-1.lib"
+          )
+          foreach ($file in $requiredFiles) {
+            if (!(Test-Path $file)) { throw "The gvsbuild archive is missing required file: $file" }
+          }
+
+          $env:PKG_CONFIG_PATH = "$gtk\lib\pkgconfig"
+          $env:PATH = "$gtk\bin;$env:PATH"
+          & "$gtk\bin\pkg-config.exe" --modversion gtk4 libadwaita-1
+          if ($LASTEXITCODE -ne 0) { throw 'The GTK pkg-config metadata could not be resolved' }
+
+      - name: Install gettext for catalog compilation
+        shell: pwsh
+        run: |
+          $bash = 'C:\msys64\usr\bin\bash.exe'
+          if (!(Test-Path $bash)) { throw "MSYS2 was not found at $bash" }
+          & $bash -lc 'pacman -Sy --noconfirm && pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-gettext'
+          if ($LASTEXITCODE -ne 0) { throw "Could not install gettext from MSYS2 (pacman exit $LASTEXITCODE)" }
+
+          $gettextBin = 'C:\msys64\ucrt64\bin'
+          if (!(Test-Path "$gettextBin\msgfmt.exe")) { throw 'MSYS2 gettext did not provide msgfmt.exe' }
+          & "$gettextBin\msgfmt.exe" --version
+          "PATH=$gettextBin;$env:PATH" >> $env:GITHUB_ENV
 
       - name: Configure the Windows build environment
         shell: pwsh
         run: |
           $gtk = "C:\gtk-build\gtk\x64\release"
           if (!(Test-Path "$gtk\bin\pkg-config.exe")) {
-            throw "gvsbuild did not install its MSVC runtime at $gtk"
+            throw "The prebuilt gvsbuild runtime is missing at $gtk"
           }
           "PKG_CONFIG=$gtk\bin\pkg-config.exe" >> $env:GITHUB_ENV
           "PKG_CONFIG_PATH=$gtk\lib\pkgconfig" >> $env:GITHUB_ENV
