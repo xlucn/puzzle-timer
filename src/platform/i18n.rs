@@ -10,7 +10,7 @@
 //! editing the user's environment. `system` leaves it alone and the session
 //! decides; an explicit choice pins one of the catalogs we ship.
 
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CString, c_char};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -89,6 +89,7 @@ pub fn init(language: Language) {
         // what a session with LANG=C hands us. The preference is an explicit
         // instruction, so ask for the locale itself; when the system has not
         // generated it, the untranslated msgids are the honest answer.
+        #[cfg(unix)]
         if locale != "en" && is_c_locale() {
             for name in [format!("{locale}.UTF-8"), locale.to_string()] {
                 let Ok(name) = CString::new(name) else {
@@ -108,8 +109,12 @@ pub fn init(language: Language) {
 }
 
 /// Whether `LC_MESSAGES` is a C locale, which is the one case where gettext
-/// refuses `LANGUAGE`.
+/// refuses `LANGUAGE`. Windows has no `LC_MESSAGES`, and libintl there honours
+/// `LANGUAGE` unconditionally.
+#[cfg(unix)]
 fn is_c_locale() -> bool {
+    use std::ffi::CStr;
+
     let name = unsafe { libc::setlocale(libc::LC_MESSAGES, std::ptr::null()) };
     if name.is_null() {
         return true;
