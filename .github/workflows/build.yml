@@ -241,8 +241,9 @@ jobs:
           cargo test --locked --target x86_64-pc-windows-msvc --features v8-engine
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $sweep = cargo run --locked --release --target x86_64-pc-windows-msvc --features v8-engine --bin scramble_sweep
-          if ($LASTEXITCODE -ne 0 -or $sweep -notmatch 'OK=206 empty=0 images=177 failures=0 total=206') {
-            throw "The V8 engine did not pass the 206-type scramble sweep: $sweep"
+          $sweepOutput = $sweep -join [Environment]::NewLine
+          if ($LASTEXITCODE -ne 0 -or $sweepOutput -notmatch 'OK=206 empty=0 images=177 failures=0 total=206') {
+            throw "The V8 engine did not pass the 206-type scramble sweep: $sweepOutput"
           }
           cargo build --locked --release --target x86_64-pc-windows-msvc --features v8-engine --bin puzzle-timer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -275,8 +276,22 @@ jobs:
               Copy-Item $source $destination -Recurse -Force
             }
           }
-          New-Item -ItemType Directory -Force (Join-Path $stage 'share\icons') | Out-Null
-          Copy-Item 'data\icons\hicolor' (Join-Path $stage 'share\icons\hicolor') -Recurse -Force
+          # The GTK runtime already ships `share\icons\hicolor`, and Copy-Item
+          # nests a directory inside an existing destination, so the app's own
+          # icons are merged into that theme instead of copied as a whole.
+          $iconTarget = Join-Path $stage 'share\icons\hicolor'
+          New-Item -ItemType Directory -Force $iconTarget | Out-Null
+          Copy-Item 'data\icons\hicolor\*' $iconTarget -Recurse -Force
+
+          foreach ($icon in @(
+            'share\icons\hicolor\scalable\apps\io.github.xlucn.PuzzleTimer.svg',
+            'share\icons\hicolor\symbolic\apps\io.github.xlucn.PuzzleTimer-symbolic.svg',
+            'share\icons\hicolor\scalable\actions\view-list-ordered-symbolic.svg'
+          )) {
+            if (!(Test-Path (Join-Path $stage $icon))) {
+              throw "The bundle is missing its own icon: $icon"
+            }
+          }
 
           $catalog = Get-ChildItem 'target\x86_64-pc-windows-msvc\release\build' -Directory -Filter 'locale' -Recurse |
             Where-Object { Test-Path (Join-Path $_.FullName 'zh_CN\LC_MESSAGES\puzzle-timer.mo') } |
