@@ -33,9 +33,9 @@ impl Engine {
 
         let mut isolate = v8::Isolate::new(Default::default());
         let context = {
-            let isolate_scope = &mut v8::HandleScope::new(&mut isolate);
-            let local = v8::Context::new(isolate_scope, Default::default());
-            v8::Global::new(isolate_scope, local)
+            v8::scope!(let scope, &mut isolate);
+            let local = v8::Context::new(scope, Default::default());
+            v8::Global::new(scope, local)
         };
         let mut engine = Self { context, isolate };
         engine.eval("shim", SHIM)?;
