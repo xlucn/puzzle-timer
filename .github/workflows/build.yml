@@ -80,7 +80,11 @@ jobs:
       - name: Compile the Windows UI resource
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y blueprint-compiler
+          # Blueprint resolves `using Gtk 4.0` and `using Adw 1` from their
+          # GObject introspection typelibs; the compiler package alone does not
+          # install those namespaces.
+          sudo apt-get install --no-install-recommends -y \
+            blueprint-compiler libgtk-4-dev libadwaita-1-dev
           mkdir windows-blueprint
           blueprint-compiler compile src/ui/solve_editor.blp \
             --output windows-blueprint/solve_editor.ui
