@@ -61,8 +61,8 @@ use libadwaita::prelude::*;
 
 use crate::core::i18n::{MessageKey, Param, t, t_group, t0};
 use crate::core::layout::{
-    BREAKPOINTS, ContentSize, DiagramPlacement, SIDEBAR_MAX_PX, START_AREA_INSET_PX, SizeScales,
-    layout_for,
+    BREAKPOINTS, ContentSize, DIAGRAM_GRID_SPACING_PX, DiagramPlacement, SIDEBAR_MAX_PX,
+    START_AREA_INSET_PX, SizeScales, layout_for,
 };
 use crate::core::preferences::{ColorScheme, Preferences};
 use crate::core::scramble_feed::{Request as ScrambleRequest, ScrambleFeed};

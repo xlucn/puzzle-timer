@@ -109,21 +109,21 @@ breaking:
   Every size rule lives in `core/layout.rs` as pure functions; `src/ui/` only
   measures and applies. The readout, the scramble text, the scramble slot and
   the diagram box are continuous functions of the window — no size tiers — and
-  only the two structural decisions stay discrete: the selectors' own row at
-  ≤540 and the sidebar's drawer at ≤800. The picture's box follows the
-  window's area (√(width × height)) rather than one side, so a portrait and a
-  landscape window of the same size show it at the same size. Size
+  the structural decisions stay discrete: the selectors' own row at ≤540, the
+  sidebar's drawer at ≤800, and the timer/diagram arrangement selected by fit.
+  The picture's box follows the window's area (√(width × height)) rather than
+  one side, so a portrait and a landscape window of the same size show it at
+  the same size. Size
   preferences *scale* those numbers, they never replace them. Resizes come
   from `Gdk.Surface::layout` and the after-paint pass (a breakpoint only fires
   on a boundary crossing), and the sizes read the window, so docking the
-  sidebar never changes the font. The diagram sits beside the timer when the
-  content width clears a sidebar-aware threshold: 1.4× its height with the
-  sidebar hidden, or 0.7× its height with it docked, because the docked
-  sidebar offsets the diagram and keeps the timer near the window centre. A
-  narrower or taller content area stacks it below so the timer can centre, and
-  a short, narrow window sheds it entirely (a zero cap, not a smaller
-  constant) rather than letting it sit on the timer. Its SVG is parsed once
-  and drawn into a pinned box, so resizing never re-parses a picture.
+  sidebar never changes the font. Below the scramble, the timer and diagram
+  use two rows whenever the remaining height fits both; otherwise they use two
+  columns if the diagram still fits at its minimum width. When neither
+  arrangement fits, the diagram is shed (a zero cap, not a smaller constant)
+  rather than letting it sit on the timer. Placement uses the base size curves,
+  not the user's scale preferences. Its SVG is parsed once and drawn into a
+  pinned box, so resizing never re-parses a picture.
 - **`Gtk.ColumnView`, not `Gtk.ListBox`.** A session can hold thousands of
   solves; ColumnView is virtualized and only builds the rows on screen. The
   model is a list of solve *ids*, and cells read their text from the session

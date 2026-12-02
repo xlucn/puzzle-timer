@@ -25,6 +25,7 @@ Github Actions publishes a nightly build for Linux and Windows.
 ### Changed
 
 - Using po files for translations instead of in rust code.
+- Optimized timer layout strategy.
 
 ## [0.4.0] — 2026-11-14
 

@@ -21,10 +21,8 @@ use libadwaita as adw;
 
 use super::font_size::FontSize;
 use crate::core::i18n::{MessageKey, Param, t, t0};
+use crate::core::layout::{SCRAMBLE_PANEL_MARGIN_BOTTOM_PX, SCRAMBLE_PANEL_MARGIN_TOP_PX};
 
-/// The panel's own vertical margins, outside its measured height.
-const PANEL_MARGIN_TOP: i32 = 8;
-const PANEL_MARGIN_BOTTOM: i32 = 4;
 const PANEL_SPACING: i32 = 6;
 
 /// "Not decided yet": every cap starts unset and the first layout pass fills it
@@ -306,8 +304,8 @@ impl ScramblePanel {
         let widget = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(PANEL_SPACING)
-            .margin_top(PANEL_MARGIN_TOP)
-            .margin_bottom(PANEL_MARGIN_BOTTOM)
+            .margin_top(SCRAMBLE_PANEL_MARGIN_TOP_PX as i32)
+            .margin_bottom(SCRAMBLE_PANEL_MARGIN_BOTTOM_PX as i32)
             .margin_start(18)
             .margin_end(18)
             .build();

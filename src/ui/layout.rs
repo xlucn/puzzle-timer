@@ -203,9 +203,9 @@ impl App {
         }
         self.placed_diagram.set(Some(placement));
 
-        // Only a child still in the grid may be removed from it: the narrow
-        // short layout leaves the dock unparented, and asking the grid to
-        // remove it again trips gtk_grid_remove's assertion.
+        // Only a child still in the grid may be removed from it: when the
+        // diagram cannot fit, the dock is left unparented, and asking the grid
+        // to remove it again trips gtk_grid_remove's assertion.
         for child in [
             self.timer_view.widget.clone().upcast::<gtk::Widget>(),
             self.diagram_dock.clone().upcast(),
@@ -218,11 +218,12 @@ impl App {
             }
         }
         self.lower_area.set_row_spacing(0);
-        if placement == DiagramPlacement::Wide {
+        if placement == DiagramPlacement::Columns {
             self.lower_area.attach(&self.timer_view.widget, 0, 0, 1, 1);
             self.lower_area.attach(&self.diagram_dock, 1, 0, 1, 1);
-        } else if placement == DiagramPlacement::TallNarrow {
-            self.lower_area.set_row_spacing(8);
+        } else if placement == DiagramPlacement::Rows {
+            self.lower_area
+                .set_row_spacing(DIAGRAM_GRID_SPACING_PX as u32);
             self.lower_area.attach(&self.timer_view.widget, 0, 0, 1, 1);
             self.lower_area.attach(&self.diagram_dock, 0, 1, 1, 1);
         } else {

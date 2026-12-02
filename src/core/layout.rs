@@ -20,10 +20,9 @@
 /// Every size threshold the layout reacts to, in logical px, in one place.
 ///
 /// **These are layout thresholds only.** The presentation sizes — the readout,
-/// the scramble slot, the diagram — are continuous functions of the window, so
-/// there is no size tier to select. What is left are the two decisions that
-/// change *structure*: the selectors moving to their own row, and the sidebar
-/// becoming a drawer.
+/// the scramble slot, the diagram — are continuous functions of the window.
+/// The structural decisions are the selectors moving to their own row, the
+/// sidebar becoming a drawer, and the timer/diagram arrangement selected by fit.
 ///
 /// Those two bands are **mutually exclusive on purpose**. libadwaita keeps a
 /// single current breakpoint ("if multiple breakpoints can be used for the
@@ -40,9 +39,6 @@ pub struct Breakpoints {
     pub selector_row_max: f64,
     /// 541–800 → the sidebar becomes an overlay drawer.
     pub drawer_max: f64,
-    /// Height ≤ 580 on a narrow window → the diagram has no room and is shed.
-    /// Kept below a 360×590 phone's content height so that phone keeps it.
-    pub short_max: f64,
     /// `minSidebarWidth` — the sidebar's share of a side-by-side window, which
     /// is what the header does *not* have.
     pub sidebar_min: f64,
@@ -59,7 +55,6 @@ pub struct Breakpoints {
 pub const BREAKPOINTS: Breakpoints = Breakpoints {
     selector_row_max: 540.0,
     drawer_max: 800.0,
-    short_max: 580.0,
     sidebar_min: 240.0,
     min_width: 360.0,
     min_height: 294.0,
@@ -77,11 +72,15 @@ pub const SIDEBAR_MAX_PX: f64 = 320.0;
 /// outside it. A 32 px inset would hand the whole strip to the drawer.
 pub const START_AREA_INSET_PX: f64 = 16.0;
 
-/// How the timer and the scramble diagram share the lower area.
+/// Scramble panel margins, included when reserving its vertical slot.
+pub const SCRAMBLE_PANEL_MARGIN_TOP_PX: f64 = 8.0;
+pub const SCRAMBLE_PANEL_MARGIN_BOTTOM_PX: f64 = 4.0;
+
+/// How the timer and scramble diagram share the area below the scramble text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiagramPlacement {
-    Wide,
-    TallNarrow,
+    Columns,
+    Rows,
     None,
 }
 
@@ -159,19 +158,15 @@ pub const UNIT_SCALES: SizeScales = SizeScales {
     diagram: 1.0,
 };
 
-// Wide layout thresholds, as content width / content height. The sidebar
-// changes where the timer sits in the window, so the ratio changes with it.
-//
-// Hidden, the diagram's column pushes the timer about half a diagram left of
-// centre, so wide waits for clearly landscape content. Docked, the sidebar
-// pushes the content right by roughly the same amount, the timer stays near
-// the window centre, and wide can tolerate taller content.
-//
-// The pair also has to survive the 240 px sidebar docking at 801: the shown
-// ratio must stay at or below 561/800 of the hidden ratio, or a wide layout
-// just before the dock collapses just after it.
-const WIDE_RATIO_HIDDEN: f64 = 1.4;
-const WIDE_RATIO_SHOWN: f64 = 0.7;
+/// Gap between the timer and diagram when they occupy two rows.
+pub const DIAGRAM_GRID_SPACING_PX: f64 = 8.0;
+/// The panel's top and bottom margins, included when reserving its slot.
+const SCRAMBLE_PANEL_MARGINS_PX: f64 =
+    SCRAMBLE_PANEL_MARGIN_TOP_PX + SCRAMBLE_PANEL_MARGIN_BOTTOM_PX;
+/// Estimate the timer's line-height plus hint and averages rows before the
+/// user scales; placement must not change with a size preference.
+const TIMER_LINE_HEIGHT_FACTOR: f64 = 1.15;
+const TIMER_AUXILIARY_HEIGHT_PX: f64 = 36.0;
 
 /// The content area between the toolbar bars, in logical px.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -285,10 +280,10 @@ fn diagram_box(width: f64, height: f64) -> (f64, f64) {
 /// resize and from every breakpoint handler, so it must stay cheap and total:
 /// same inputs, same output, no matter which one asked.
 ///
-/// Only two things here are discrete: the sidebar's drawer/side-by-side state
-/// and the selectors' row. Everything else — the readout, the scramble slot,
-/// the diagram's box — follows the window continuously. The user's scales are
-/// applied last: they never touch a band, a ratio or the placement.
+/// Three things here are structural: the sidebar's drawer/side-by-side state,
+/// the selectors' row, and whether the timer/diagram use rows, columns, or no
+/// diagram. All sizes follow continuous curves. User scales never affect the
+/// placement decision.
 pub fn layout_for(
     width: f64,
     height: f64,
@@ -301,11 +296,6 @@ pub fn layout_for(
     let measured_height = sane(main_content.map_or(0.0, |content| content.height));
     let has_content = measured_width > 0.0 && measured_height > 0.0;
     let sidebar_docked = sane(main_content.map_or(0.0, |content| content.sidebar_width)) > 0.0;
-    let wide_ratio = if sidebar_docked {
-        WIDE_RATIO_SHOWN
-    } else {
-        WIDE_RATIO_HIDDEN
-    };
     // Hidden, the content spans the window, so use the window width: the
     // measured one still carries the shrunken width of a sidebar that is
     // collapsing. Docked, the measured width is the real content width.
@@ -320,24 +310,41 @@ pub fn layout_for(
     let scramble_scale = multiplier(sizes.scramble);
     let diagram_scale = multiplier(sizes.diagram);
 
-    // The width band decides whether the window is narrow enough to stack at
-    // all; above it, the content area's aspect decides whether the timer and
-    // diagram have room side by side.
-    let diagram_placement = if w <= BREAKPOINTS.selector_row_max {
-        if h <= BREAKPOINTS.short_max {
-            DiagramPlacement::None
-        } else {
-            DiagramPlacement::TallNarrow
-        }
-    } else if content_width >= content_height * wide_ratio {
-        DiagramPlacement::Wide
-    } else {
-        DiagramPlacement::TallNarrow
-    };
-
     let readout = readout_px(w, h);
     let timer_px = (readout * timer_scale).round();
     let (diagram_box_width, diagram_box_height) = diagram_box(w, h);
+    let scramble_slot_height = within(
+        h * SCRAMBLE_SLOT_OF_HEIGHT,
+        SCRAMBLE_SLOT_MIN,
+        SCRAMBLE_SLOT_MAX,
+    );
+
+    // Placement depends on the base curves, not the user's scale preferences:
+    // rows get first choice if the timer, slot and diagram fit below the
+    // scramble; columns are the fallback if the diagram has enough width and
+    // the timer and picture fit in the remaining height; otherwise shed it.
+    let timer_height = readout * TIMER_LINE_HEIGHT_FACTOR + TIMER_AUXILIARY_HEIGHT_PX;
+    let lower_height = content_height - scramble_slot_height - SCRAMBLE_PANEL_MARGINS_PX;
+    let rows_room = content_width - DIAGRAM_STACKED_INSET;
+    let columns_room = if w > BREAKPOINTS.drawer_max {
+        w - BREAKPOINTS.sidebar_min
+    } else {
+        w
+    } - readout * DIAGRAM_READOUT_RESERVE_EM
+        - DIAGRAM_BOX_INSET;
+    let minimum_diagram_width = DIAGRAM_MIN * DIAGRAM_ASPECT;
+    let rows_fit = rows_room >= minimum_diagram_width
+        && lower_height >= timer_height + DIAGRAM_GRID_SPACING_PX + diagram_box_height;
+    let columns_fit = columns_room >= minimum_diagram_width
+        && lower_height >= timer_height.max(diagram_box_height);
+    let diagram_placement = if rows_fit {
+        DiagramPlacement::Rows
+    } else if columns_fit {
+        DiagramPlacement::Columns
+    } else {
+        DiagramPlacement::None
+    };
+
     // The box only takes room nothing else claims: beside the timer it leaves
     // the readout its own width, the split view's room for a docked sidebar and
     // its own end margin; stacked it stays inside the content's margins.
@@ -347,10 +354,10 @@ pub fn layout_for(
         w
     } - timer_px * DIAGRAM_READOUT_RESERVE_EM
         - DIAGRAM_BOX_INSET;
-    let diagram_room = if diagram_placement == DiagramPlacement::Wide {
-        wide_room
-    } else {
-        content_width - DIAGRAM_STACKED_INSET
+    let diagram_room = match diagram_placement {
+        DiagramPlacement::Columns => wide_room,
+        DiagramPlacement::Rows => content_width - DIAGRAM_STACKED_INSET,
+        DiagramPlacement::None => 0.0,
     };
     let diagram_height = (diagram_box_height * diagram_scale).round();
     let diagram_width = if diagram_placement == DiagramPlacement::None {
@@ -373,13 +380,7 @@ pub fn layout_for(
         // cap grows because the same lines are taller.
         scramble_chars: (SCRAMBLE_CHARS / scramble_scale).round().max(1.0) as i64,
         scramble_px: (scramble_size * scramble_scale * 100.0).round() / 100.0,
-        scramble_max_height: within(
-            h * SCRAMBLE_SLOT_OF_HEIGHT,
-            SCRAMBLE_SLOT_MIN,
-            SCRAMBLE_SLOT_MAX,
-        )
-        .mul_add(scramble_scale, 0.0)
-        .round(),
+        scramble_max_height: scramble_slot_height.mul_add(scramble_scale, 0.0).round(),
         diagram_placement,
         diagram_max_width: if diagram_placement == DiagramPlacement::None {
             0.0
@@ -493,113 +494,101 @@ mod tests {
     }
 
     #[test]
-    fn scales_the_diagram_with_the_room_and_sheds_it_where_there_is_none() {
+    fn scales_the_diagram_with_the_window_and_hides_it_when_it_cannot_fit() {
         // Both dimensions follow the window's linear size, √(w × h).
         assert_eq!(plan(900.0, 540.0).diagram_max_height, 139.0);
         assert_eq!(plan(900.0, 540.0).diagram_max_width, 293.0);
         assert_eq!(plan(1600.0, 900.0).diagram_max_height, 240.0);
         assert_eq!(plan(1600.0, 900.0).diagram_max_width, 504.0);
-        // Stacked under the timer, the content width is the limit.
+        // Rows use the content width for the diagram below the timer.
         assert_eq!(plan(360.0, 700.0).diagram_max_width, 211.0);
         assert_eq!(plan(360.0, 700.0).diagram_max_height, 100.0);
-        // A narrow, short window still sheds it entirely.
+        // At the minimum width neither a row nor a column can fit the diagram.
         assert_eq!(plan(360.0, 294.0).diagram_placement, DiagramPlacement::None);
-        assert_eq!(plan(360.0, BREAKPOINTS.short_max).diagram_max_width, 0.0);
+        assert_eq!(plan(360.0, 294.0).diagram_max_width, 0.0);
     }
 
     #[test]
-    fn uses_one_row_and_two_columns_on_every_wide_window() {
-        for (w, h) in [
-            (BREAKPOINTS.selector_row_max + 1.0, 360.0),
-            (640.0, 360.0),
-            (900.0, BREAKPOINTS.short_max),
-            (900.0, BREAKPOINTS.short_max + 1.0),
-            (1600.0, 900.0),
-        ] {
+    fn chooses_rows_when_the_full_stack_fits_at_narrow_or_wide_widths() {
+        for (w, h) in [(360.0, 700.0), (900.0, 540.0), (1600.0, 900.0)] {
             assert_eq!(
                 plan(w, h).diagram_placement,
-                DiagramPlacement::Wide,
+                DiagramPlacement::Rows,
                 "{w}×{h}"
             );
         }
     }
 
     #[test]
-    fn stacks_the_rows_on_a_narrow_tall_window() {
+    fn uses_columns_when_rows_do_not_fit_but_the_diagram_does() {
         assert_eq!(
-            plan(BREAKPOINTS.selector_row_max, BREAKPOINTS.short_max + 1.0).diagram_placement,
-            DiagramPlacement::TallNarrow
-        );
-        assert_eq!(
-            plan(360.0, 590.0).diagram_placement,
-            DiagramPlacement::TallNarrow
-        );
-        assert_eq!(
-            plan(360.0, 700.0).diagram_placement,
-            DiagramPlacement::TallNarrow
+            plan(900.0, 294.0).diagram_placement,
+            DiagramPlacement::Columns
         );
     }
 
     #[test]
-    fn stacks_a_wide_window_when_its_content_area_is_taller_than_wide() {
-        for content in [
-            ContentSize::new(790.0, 1240.0),
-            ContentSize::new(1010.0, 1300.0),
-            ContentSize::new(790.0, 940.0),
-        ] {
-            assert_eq!(
-                layout_for(800.0, 1280.0, Some(content), UNIT_SCALES).diagram_placement,
-                DiagramPlacement::TallNarrow
-            );
-        }
+    fn hides_the_diagram_when_neither_arrangement_has_room() {
+        let plan = layout_for(
+            360.0,
+            294.0,
+            Some(ContentSize::new(312.0, 230.0)),
+            UNIT_SCALES,
+        );
+        assert_eq!(plan.diagram_placement, DiagramPlacement::None);
+        assert_eq!(
+            [plan.diagram_max_width, plan.diagram_max_height],
+            [0.0, 0.0]
+        );
+
+        let too_short = layout_for(
+            900.0,
+            294.0,
+            Some(ContentSize::new(900.0, 200.0)),
+            UNIT_SCALES,
+        );
+        assert_eq!(too_short.diagram_placement, DiagramPlacement::None);
+        assert_eq!(
+            [too_short.diagram_max_width, too_short.diagram_max_height],
+            [0.0, 0.0]
+        );
     }
 
     #[test]
-    fn keeps_a_square_content_area_stacked_while_the_sidebar_is_hidden() {
+    fn measures_the_available_height_below_the_scramble_slot() {
+        let columns = layout_for(
+            1200.0,
+            500.0,
+            Some(ContentSize::new(1100.0, 350.0)),
+            UNIT_SCALES,
+        );
+        let rows = layout_for(
+            1200.0,
+            500.0,
+            Some(ContentSize::new(1100.0, 480.0)),
+            UNIT_SCALES,
+        );
+        assert_eq!(columns.diagram_placement, DiagramPlacement::Columns);
+        assert_eq!(rows.diagram_placement, DiagramPlacement::Rows);
+    }
+
+    #[test]
+    fn uses_window_height_until_the_content_area_is_measured() {
+        assert_eq!(
+            plan(900.0, 294.0).diagram_placement,
+            DiagramPlacement::Columns
+        );
+        assert_eq!(plan(900.0, 700.0).diagram_placement, DiagramPlacement::Rows);
         assert_eq!(
             layout_for(
-                790.0,
-                1000.0,
-                Some(ContentSize::new(790.0, 790.0)),
+                900.0,
+                700.0,
+                Some(ContentSize::new(900.0, 294.0)),
                 UNIT_SCALES
             )
             .diagram_placement,
-            DiagramPlacement::TallNarrow
+            DiagramPlacement::None
         );
-    }
-
-    #[test]
-    fn falls_back_to_the_window_aspect_before_the_content_is_allocated() {
-        assert_eq!(
-            plan(800.0, 1280.0).diagram_placement,
-            DiagramPlacement::TallNarrow
-        );
-        assert_eq!(
-            plan(1280.0, 800.0).diagram_placement,
-            DiagramPlacement::Wide
-        );
-        assert_eq!(
-            layout_for(800.0, 1280.0, Some(ContentSize::new(0.0, 0.0)), UNIT_SCALES)
-                .diagram_placement,
-            DiagramPlacement::TallNarrow
-        );
-    }
-
-    #[test]
-    fn sheds_the_diagram_on_a_narrow_short_window() {
-        for (w, h) in [
-            (360.0, 294.0),
-            (360.0, 360.0),
-            (BREAKPOINTS.selector_row_max, 360.0),
-            (BREAKPOINTS.selector_row_max, BREAKPOINTS.short_max),
-        ] {
-            let plan = plan(w, h);
-            assert_eq!(plan.diagram_placement, DiagramPlacement::None);
-            assert_eq!(
-                [plan.diagram_max_width, plan.diagram_max_height],
-                [0.0, 0.0]
-            );
-        }
     }
 
     #[test]
@@ -625,13 +614,12 @@ mod tests {
             plan(1600.0, 900.0).diagram_max_height,
             plan(900.0, 1600.0).diagram_max_height
         );
-        // Growing the window either way never shrinks it — including across
-        // the wide/stacked boundary.
-        let stacked = plan(755.0, 700.0);
-        let wide = plan(1000.0, 700.0);
-        assert_eq!(stacked.diagram_placement, DiagramPlacement::TallNarrow);
-        assert_eq!(wide.diagram_placement, DiagramPlacement::Wide);
-        assert!(wide.diagram_max_height >= stacked.diagram_max_height);
+        // Growing the window either way never shrinks it.
+        let medium = plan(755.0, 700.0);
+        let wider = plan(1000.0, 700.0);
+        assert_eq!(medium.diagram_placement, DiagramPlacement::Rows);
+        assert_eq!(wider.diagram_placement, DiagramPlacement::Rows);
+        assert!(wider.diagram_max_height >= medium.diagram_max_height);
         assert!(plan(900.0, 700.0).diagram_max_height > plan(900.0, 540.0).diagram_max_height);
         assert!(plan(900.0, 700.0).diagram_max_width > plan(900.0, 540.0).diagram_max_width);
     }
@@ -639,7 +627,7 @@ mod tests {
     #[test]
     fn holds_the_box_back_only_on_a_window_far_wider_than_it_is_tall() {
         let short = plan(1920.0, 360.0);
-        assert_eq!(short.diagram_placement, DiagramPlacement::Wide);
+        assert_eq!(short.diagram_placement, DiagramPlacement::Columns);
         assert_eq!(short.diagram_max_height, (360.0_f64 * 0.45).round());
         assert_eq!(plan(640.0, 360.0).diagram_max_height, 96.0);
     }
@@ -647,17 +635,17 @@ mod tests {
     #[test]
     fn keeps_growing_on_a_very_large_window() {
         let big = plan(3840.0, 2160.0);
-        assert_eq!(big.diagram_placement, DiagramPlacement::Wide);
+        assert_eq!(big.diagram_placement, DiagramPlacement::Rows);
         assert_eq!(big.diagram_max_height, 576.0);
         assert_eq!(big.diagram_max_width, 1210.0);
     }
 
     #[test]
-    fn clamps_the_stacked_width_to_the_content_it_has() {
-        let stacked = plan(800.0, 1280.0);
-        assert_eq!(stacked.diagram_placement, DiagramPlacement::TallNarrow);
-        assert_eq!(stacked.diagram_max_height, 202.0);
-        assert_eq!(stacked.diagram_max_width, 425.0);
+    fn clamps_the_rows_width_to_the_content_it_has() {
+        let rows = plan(800.0, 1280.0);
+        assert_eq!(rows.diagram_placement, DiagramPlacement::Rows);
+        assert_eq!(rows.diagram_max_height, 202.0);
+        assert_eq!(rows.diagram_max_width, 425.0);
         assert_eq!(plan(360.0, 1600.0).diagram_max_width, 360.0 - 48.0);
     }
 
@@ -669,7 +657,7 @@ mod tests {
             Some(ContentSize::new(680.0, 484.0)),
             UNIT_SCALES,
         );
-        assert_eq!(plan.diagram_placement, DiagramPlacement::Wide);
+        assert_eq!(plan.diagram_placement, DiagramPlacement::Rows);
         assert_eq!(plan.timer_px, 95.0);
         assert_eq!(plan.diagram_max_height, 137.0);
         assert_eq!(plan.diagram_max_width, 288.0);
@@ -686,134 +674,40 @@ mod tests {
     }
 
     #[test]
-    fn requires_more_width_when_the_sidebar_is_hidden() {
-        assert_eq!(
-            layout_for(
-                800.0,
-                800.0,
-                Some(ContentSize::with_sidebar(800.0, 600.0, 0.0)),
-                UNIT_SCALES,
-            )
-            .diagram_placement,
-            DiagramPlacement::TallNarrow // 800 < 1.4 × 600
+    fn clamps_the_rows_diagram_to_the_measured_content_width() {
+        let narrow = layout_for(
+            800.0,
+            1280.0,
+            Some(ContentSize::with_sidebar(300.0, 1200.0, 240.0)),
+            UNIT_SCALES,
         );
-        assert_eq!(
-            layout_for(
-                840.0,
-                800.0,
-                Some(ContentSize::with_sidebar(840.0, 600.0, 0.0)),
-                UNIT_SCALES,
-            )
-            .diagram_placement,
-            DiagramPlacement::Wide // 840 = 1.4 × 600
+        let wide = layout_for(
+            800.0,
+            1280.0,
+            Some(ContentSize::with_sidebar(600.0, 1200.0, 0.0)),
+            UNIT_SCALES,
         );
+        assert_eq!(narrow.diagram_placement, DiagramPlacement::Rows);
+        assert_eq!(wide.diagram_placement, DiagramPlacement::Rows);
+        assert_eq!(narrow.diagram_max_width, 252.0);
+        assert_eq!(wide.diagram_max_width, 425.0);
     }
 
     #[test]
-    fn allows_a_taller_content_area_once_the_sidebar_is_docked() {
-        assert_eq!(
-            layout_for(
-                801.0,
-                694.0,
-                Some(ContentSize::with_sidebar(561.0, 648.0, 240.0)),
-                UNIT_SCALES,
-            )
-            .diagram_placement,
-            DiagramPlacement::Wide
+    fn user_scales_do_not_change_the_diagram_arrangement() {
+        let base = plan(1200.0, 300.0);
+        let scaled = layout_for(
+            1200.0,
+            300.0,
+            None,
+            scales(SizeScales {
+                timer: 1.5,
+                scramble: 1.5,
+                diagram: 1.5,
+            }),
         );
-        assert_eq!(
-            layout_for(
-                801.0,
-                694.0,
-                Some(ContentSize::with_sidebar(561.0, 648.0, 0.0)),
-                UNIT_SCALES,
-            )
-            .diagram_placement,
-            DiagramPlacement::TallNarrow
-        );
-    }
-
-    #[test]
-    fn reads_the_measured_gap_not_the_show_sidebar_flag() {
-        // At 801 the breakpoint has applied but the sidebar has not allocated.
-        assert_eq!(
-            layout_for(
-                801.0,
-                694.0,
-                Some(ContentSize::with_sidebar(800.0, 648.0, 0.0)),
-                UNIT_SCALES,
-            )
-            .diagram_placement,
-            DiagramPlacement::TallNarrow
-        );
-        assert_eq!(
-            layout_for(
-                801.0,
-                694.0,
-                Some(ContentSize::with_sidebar(561.0, 648.0, 240.0)),
-                UNIT_SCALES,
-            )
-            .diagram_placement,
-            DiagramPlacement::Wide
-        );
-    }
-
-    #[test]
-    fn uses_the_window_width_while_a_collapsing_sidebar_is_still_allocated() {
-        assert_eq!(
-            layout_for(
-                800.0,
-                608.0,
-                Some(ContentSize::with_sidebar(560.0, 562.0, 0.0)),
-                UNIT_SCALES,
-            )
-            .diagram_placement,
-            DiagramPlacement::Wide
-        );
-    }
-
-    #[test]
-    fn never_flips_wide_to_tall_when_the_sidebar_docks_at_801() {
-        let mut height = 500.0;
-        while height <= 800.0 {
-            let hidden = layout_for(
-                800.0,
-                height + 46.0,
-                Some(ContentSize::with_sidebar(800.0, height, 0.0)),
-                UNIT_SCALES,
-            );
-            if hidden.diagram_placement == DiagramPlacement::Wide {
-                let docked = layout_for(
-                    801.0,
-                    height + 46.0,
-                    Some(ContentSize::with_sidebar(561.0, height, 240.0)),
-                    UNIT_SCALES,
-                );
-                assert_eq!(
-                    docked.diagram_placement,
-                    DiagramPlacement::Wide,
-                    "content height {height}"
-                );
-            }
-            height += 1.0;
-        }
-    }
-
-    #[test]
-    fn keeps_the_wide_layout_across_the_dock_for_the_heights_that_used_to_flip() {
-        for height in [562.0, 648.0, 800.0] {
-            let docked = layout_for(
-                801.0,
-                height + 46.0,
-                Some(ContentSize::with_sidebar(561.0, height, 240.0)),
-                UNIT_SCALES,
-            );
-            assert_eq!(
-                docked.diagram_placement,
-                DiagramPlacement::Wide,
-                "content height {height}"
-            );
-        }
+        assert_eq!(base.diagram_placement, DiagramPlacement::Columns);
+        assert_eq!(scaled.diagram_placement, base.diagram_placement);
     }
 
     #[test]
@@ -840,10 +734,10 @@ mod tests {
     }
 
     #[test]
-    fn trims_the_scramble_slot_smoothly_instead_of_at_580() {
+    fn trims_the_scramble_slot_smoothly_through_580() {
         let at = |h: f64| plan(900.0, h).scramble_max_height;
-        assert!(at(BREAKPOINTS.short_max + 1.0) - at(BREAKPOINTS.short_max) <= 1.0);
-        assert!(at(BREAKPOINTS.short_max + 200.0) > at(BREAKPOINTS.short_max));
+        assert!(at(580.0 + 1.0) - at(580.0) <= 1.0);
+        assert!(at(580.0 + 200.0) > at(580.0));
     }
 
     #[test]
@@ -990,7 +884,7 @@ mod tests {
         );
         assert!(zoomed.drawer);
         assert!(zoomed.selector_row);
-        assert_eq!(zoomed.diagram_placement, DiagramPlacement::TallNarrow);
+        assert_eq!(zoomed.diagram_placement, DiagramPlacement::Rows);
         let small = layout_for(
             1600.0,
             900.0,
@@ -1002,7 +896,7 @@ mod tests {
             }),
         );
         assert!(!small.drawer);
-        assert_eq!(small.diagram_placement, DiagramPlacement::Wide);
+        assert_eq!(small.diagram_placement, DiagramPlacement::Rows);
     }
 
     #[test]
