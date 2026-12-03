@@ -70,7 +70,9 @@ cutover and describe the Rust app; keep them in step by hand, not generated.
   default for binary size**; **V8** (the `v8` crate) is the alternative when a
   self-contained engine is preferable to the system WebKit dependency. The
   `v8-engine` feature selects V8; Windows CI uses it because JavaScriptCoreGTK
-  is unavailable there. Both live behind `src/scramble/`'s `ScrambleEngine`;
+  is unavailable there. `chakra-engine` is the Windows lite build: the same
+  bundle on the in-box `chakra.dll`, with no engine bytes in the executable
+  (RUST-PORT.md §11). All live behind `src/scramble/`'s `ScrambleEngine`;
   `core/` and `ui/` never see an engine. Linux packages depend on
   `webkitgtk-6.0` (`libjavascriptcoregtk-6.0`).
 - **Module** vendored `cstimer_module` 0.1.5 (`vendor/cstimer_module.js`),
@@ -210,8 +212,9 @@ src/
 - **CI builds Linux x86_64 and aarch64 natively** on the `ubuntu-26.04` and
   `ubuntu-26.04-arm` runners, both the tarball and the Flatpak: no Arch
   container, no cross-compile. A separate native `windows-2025` job publishes
-  one x86_64 MSVC portable zip using V8 and gvsbuild; it is not a Windows
-  installer. The Linux tarball therefore inherits 26.04's glibc
+  two x86_64 MSVC portable zips and their one-file `.exe` twins: the default
+  on V8 and the `-lite` build on the in-box `chakra.dll`, both with gvsbuild.
+  They are not Windows installers. The Linux tarball therefore inherits 26.04's glibc
   floor; lowering the `gtk4` feature below `v4_22` is what would let an older
   distribution build it. Anything but a `v*` tag is a development build: its
   files carry `-nightly` and the app reports the label as its version, which
