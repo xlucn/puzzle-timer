@@ -1636,19 +1636,20 @@ build rather than one set per push, and the workflow artifacts are only the
 handoff from the build jobs to it.
 
 A `v*` tag goes to `release` instead: the files are renamed after the version
-(`puzzle-timer-0.4.0-x86_64.tar.gz`), the release is created as `v<version>`
-marked latest, and **the notes are that version's `CHANGELOG.md` section**. The
-changelog is the right source because its entries are written for users, while
-`--generate-notes` would publish commit subjects. The job also refuses a tag
-that does not match `Cargo.toml` or a version with no changelog section, and a
-re-run of the same tag replaces the files and the text instead of failing on
-an existing release.
+(`puzzle-timer-0.4.0-linux-x86_64.tar.gz`), the release is created as
+`v<version>` marked latest, and **the notes are that version's `CHANGELOG.md`
+section**. The changelog is the right source because its entries are written
+for users, while `--generate-notes` would publish commit subjects. The job also
+refuses a tag that does not match `Cargo.toml` or a version with no changelog
+section, and a re-run of the same tag replaces the files and the text instead
+of failing on an existing release.
 
 The build jobs' files carry the label
-`puzzle-timer-<version>.r<commits>.g<sha><suffix>-<arch>.<ext>` while they are
-workflow artifacts, for example `0.4.0.r33.g58972eb-nightly-x86_64`: every
-push to `main` builds the same unreleased `Cargo.toml` version, so the version
-alone cannot say which build a run produced, and this is the string
+`puzzle-timer-<version>.r<commits>.g<sha><suffix>-<platform>-<arch>.<ext>` while
+they are workflow artifacts, for example
+`0.4.0.r33.g58972eb-nightly-linux-x86_64`: every push to `main` builds the same
+unreleased `Cargo.toml` version, so the version alone cannot say which build a
+run produced, and this is the string
 `packaging/aur/PKGBUILD`'s `pkgver()` gives the -git package, so a run's files
 and a local `-git` install can be compared. A `version` job reads both
 (`fetch-depth: 0` for `git describe`) and publishes the label, because the
@@ -1665,10 +1666,10 @@ the About release notes keep pointing at the `0.4.0` section rather than a
 label no changelog has. A local build sets nothing and still says `0.4.0`.
 
 The snapshot's assets drop the label again but keep the marker:
-`puzzle-timer-nightly-x86_64.tar.gz`, `puzzle-timer-nightly-aarch64.tar.gz`,
-the two matching `.flatpak` files and one `SHA256SUMS`. It is a single moving
-target, so
-`https://github.com/xlucn/puzzle-timer/releases/download/snapshot/puzzle-timer-nightly-x86_64.flatpak`
+`puzzle-timer-nightly-linux-x86_64.tar.gz`,
+`puzzle-timer-nightly-linux-aarch64.tar.gz`, the two matching `.flatpak` files
+and one `SHA256SUMS`. It is a single moving target, so
+`https://github.com/xlucn/puzzle-timer/releases/download/snapshot/puzzle-timer-nightly-linux-x86_64.flatpak`
 has to stay valid from one commit to the next for a script to fetch it; the
 label lives in its title and notes instead, and the tarball unpacks to a fixed
 `puzzle-timer/` root for the same reason. A versioned release keeps the

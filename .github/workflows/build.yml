@@ -109,11 +109,11 @@ jobs:
           meson setup builddir --buildtype=release --prefix=/usr
           DESTDIR="$PWD/stage/puzzle-timer" meson install -C builddir
           strip --strip-unneeded stage/puzzle-timer/usr/bin/puzzle-timer
-          tar -C stage -czf "puzzle-timer-$label$suffix-$arch.tar.gz" puzzle-timer
+          tar -C stage -czf "puzzle-timer-$label$suffix-linux-$arch.tar.gz" puzzle-timer
 
       - uses: actions/upload-artifact@v7
         with:
-          name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-${{ matrix.arch }}
+          name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-linux-${{ matrix.arch }}
           path: puzzle-timer-*.tar.gz
 
   flatpak:
@@ -147,12 +147,12 @@ jobs:
 
       # The action builds the bundle and uploads it as an artifact itself. Its
       # default artifact name appends the architecture to the bundle name,
-      # which here already carries it (`…-x86_64-x86_64.flatpak`), so both are
-      # given explicitly.
+      # which here already carries it (`…-linux-x86_64-x86_64.flatpak`), so
+      # both are given explicitly.
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-${{ matrix.arch }}.flatpak
-          artifact-name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-flatpak-${{ matrix.arch }}
+          bundle: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-linux-${{ matrix.arch }}.flatpak
+          artifact-name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-flatpak-linux-${{ matrix.arch }}
           manifest-path: packaging/flatpak/io.github.xlucn.PuzzleTimer.json
           arch: ${{ matrix.arch }}
           cache-key: flatpak-${{ matrix.arch }}-${{ github.sha }}
@@ -397,12 +397,12 @@ jobs:
 
           # The release is a single unversioned snapshot, so its assets are
           # named without the version or the commit: a script can fetch
-          # .../releases/download/snapshot/puzzle-timer-nightly-x86_64.flatpak
+          # .../releases/download/snapshot/puzzle-timer-nightly-linux-x86_64.flatpak
           # forever. The label stays in the title and the notes instead.
           mkdir -p out
           for arch in x86_64 aarch64; do
-            mv "dist/puzzle-timer-$label$suffix-$arch.tar.gz" "out/puzzle-timer$suffix-$arch.tar.gz"
-            mv "dist/puzzle-timer-$label$suffix-$arch.flatpak" "out/puzzle-timer$suffix-$arch.flatpak"
+            mv "dist/puzzle-timer-$label$suffix-linux-$arch.tar.gz" "out/puzzle-timer$suffix-linux-$arch.tar.gz"
+            mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer$suffix-linux-$arch.flatpak"
           done
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer$suffix-windows-x86_64.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.exe" "out/puzzle-timer$suffix-windows-x86_64.exe"
@@ -415,8 +415,8 @@ jobs:
             echo
             echo "The app reports its version as \`$label\`, and its files carry \`-nightly\` so they are not taken for a release."
             echo
-            echo "- \`puzzle-timer$suffix-x86_64.tar.gz\` and \`puzzle-timer$suffix-aarch64.tar.gz\` — the files they install into \`/usr\`"
-            echo "- \`puzzle-timer$suffix-x86_64.flatpak\` and \`puzzle-timer$suffix-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
+            echo "- \`puzzle-timer$suffix-linux-x86_64.tar.gz\` and \`puzzle-timer$suffix-linux-aarch64.tar.gz\` — the files they install into \`/usr\`"
+            echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; run \`run-puzzle-timer.cmd\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64.exe\` — the same bundle as one file, which unpacks itself into \`%LOCALAPPDATA%\` on first run"
             echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` and \`…-lite.exe\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
@@ -478,8 +478,8 @@ jobs:
 
           mkdir -p out
           for arch in x86_64 aarch64; do
-            mv "dist/puzzle-timer-$label$suffix-$arch.tar.gz" "out/puzzle-timer-$version-$arch.tar.gz"
-            mv "dist/puzzle-timer-$label$suffix-$arch.flatpak" "out/puzzle-timer-$version-$arch.flatpak"
+            mv "dist/puzzle-timer-$label$suffix-linux-$arch.tar.gz" "out/puzzle-timer-$version-linux-$arch.tar.gz"
+            mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer-$version-linux-$arch.flatpak"
           done
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer-$version-windows-x86_64.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.exe" "out/puzzle-timer-$version-windows-x86_64.exe"
