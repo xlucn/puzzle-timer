@@ -1135,6 +1135,9 @@ second and removes the first-use cliff for the types a session starts with.
 The expensive types are deliberately not warmed: `444wca` would add 2.8 s to
 every launch and `roux` 16.9 s. Because the throwaway seed is applied before
 the real one, the seeded stream is unchanged — the sweep above is the proof.
+The type chooser marks the remaining slow types with a small "(slow)" suffix
+(`scramble::first_use_pause`, at least 1 s cold), so the pause is expected
+rather than a freeze.
 
 One caveat belongs to JsRT rather than to the app: two contexts in one process
 do not replay each other's stream. The app creates one engine per process

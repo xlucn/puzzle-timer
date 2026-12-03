@@ -75,6 +75,10 @@ cutover and describe the Rust app; keep them in step by hand, not generated.
   (RUST-PORT.md §11). All live behind `src/scramble/`'s `ScrambleEngine`;
   `core/` and `ui/` never see an engine. Linux packages depend on
   `webkitgtk-6.0` (`libjavascriptcoregtk-6.0`).
+- **The lite build's slow types are marked in the chooser.**
+  `scramble::first_use_pause` answers from a measured list and is only true
+  under `chakra-engine`; the list is engine data, so it stays in
+  `src/scramble/`, not `core/`.
 - **Module** vendored `cstimer_module` 0.1.5 (`vendor/cstimer_module.js`),
   GPL-3.0, evaluated with the host shim in `src/scramble/`.
 - **Core** pure Rust; `cargo test`.

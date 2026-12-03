@@ -61,6 +61,10 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::ScrambleChooseType => Message::Text("Choose the scramble type"),
         MessageKey::ScrambleOptions => Message::Text("Scramble options"),
         MessageKey::ScrambleCategory => Message::Text("Category"),
+        MessageKey::ScrambleSlow => Message::Text("(slow)"),
+        MessageKey::ScrambleSlowHint => {
+            Message::Text("The first scramble of this type can take a few seconds")
+        }
         MessageKey::ScrambleFast => Message::Text("Fast scramble"),
         MessageKey::ScrambleMoves => Message::Text("Moves"),
         MessageKey::ScrambleScrambles => Message::Text("Number of scrambles"),

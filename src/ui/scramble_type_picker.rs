@@ -26,6 +26,7 @@ use libadwaita::prelude::*;
 use crate::core::i18n::{MessageKey, t_group, t_section, t0};
 use crate::core::layout::{BREAKPOINTS, SIDEBAR_MAX_PX};
 use crate::core::scramble_types::{ScrambleGroup, scramble_groups, scramble_sections};
+use crate::scramble::first_use_pause;
 
 /// The group a type belongs to.
 fn group_index(groups: &[ScrambleGroup], id: &str) -> Option<usize> {
@@ -180,6 +181,16 @@ pub fn open(parent: &impl IsA<gtk::Widget>, current: &str, on_pick: impl Fn(&str
                     .build();
                 row.set_use_markup(false);
                 row.set_widget_name(choice.id);
+                // The lite build compiles a type's solver on first use; say so
+                // before the row is picked, not after the window freezes.
+                if first_use_pause(choice.id) {
+                    let hint = gtk::Label::new(Some(&t0(MessageKey::ScrambleSlow)));
+                    hint.add_css_class("dim-label");
+                    hint.add_css_class("caption");
+                    hint.set_valign(gtk::Align::Center);
+                    hint.set_tooltip_text(Some(&t0(MessageKey::ScrambleSlowHint)));
+                    row.add_suffix(&hint);
+                }
                 if choice.id == *current_id.borrow() {
                     row.add_suffix(
                         &gtk::Image::builder()
