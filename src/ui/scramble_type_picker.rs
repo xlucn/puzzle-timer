@@ -175,11 +175,12 @@ pub fn open(parent: &impl IsA<gtk::Widget>, current: &str, on_pick: impl Fn(&str
             for choice in &group.choices {
                 // Just the type name: the category is the selected row on the
                 // left and the content page's title, so repeating it is noise.
-                let row = adw::ActionRow::builder()
-                    .title(choice.label)
-                    .activatable(true)
-                    .build();
+                // Build with no text first: `Adw.ActionRow` parses its title as
+                // markup by default, and a name like "LSE <M, U>" is not
+                // markup. Turn that off before the text is set.
+                let row = adw::ActionRow::builder().activatable(true).build();
                 row.set_use_markup(false);
+                row.set_title(choice.label);
                 row.set_widget_name(choice.id);
                 // The lite build compiles a type's solver on first use; say so
                 // before the row is picked, not after the window freezes.

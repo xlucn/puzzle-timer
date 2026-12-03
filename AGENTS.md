@@ -184,8 +184,9 @@ src/
 - `Adw.AboutDialog` release notes are an **AppStream description**: only
   `<p>`, `<ul>`/`<ol>` with `<li>`, `<em>`, `<code>`; an unknown element aborts
   the dialog. Escape user data.
-- `Adw.ActionRow:title` parses markup — use `use_markup(false)` for type names
-  like `3x3x3 Roux - LSE <M, U>`.
+- `Adw.ActionRow:title` parses markup — call `use_markup(false)` *before*
+  setting the text (a builder's `.title()` is applied while markup is still
+  on), for type names like `3x3x3 Roux - LSE <M, U>` and user session names.
 - Scramble group/section names are translated; the ~209 type names stay
   English. Times stay in the core formatter; dates use the locale-aware
   formatter with room around them.

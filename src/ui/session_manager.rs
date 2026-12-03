@@ -159,12 +159,13 @@ fn fill(group: &adw::PreferencesGroup, rows: &Rows, slot: &AppSlot, render: &Rc<
             MessageKey::StatsSolves,
             &[("count", crate::core::i18n::Param::Number(count as f64))],
         );
-        let row = adw::ActionRow::builder()
-            .title(&entry.name)
-            .subtitle(format!("{solves} · {type_label}"))
-            .activatable(true)
-            .build();
+        // Markup is off before the text: `Adw.ActionRow` parses its title and
+        // subtitle by default, and both the session name and the type label
+        // can contain `<`.
+        let row = adw::ActionRow::builder().activatable(true).build();
         row.set_use_markup(false);
+        row.set_title(&entry.name);
+        row.set_subtitle(&format!("{solves} · {type_label}"));
         {
             let id = entry.id.clone();
             let slot = slot.clone();
