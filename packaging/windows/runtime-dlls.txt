@@ -1,0 +1,44 @@
+# The DLLs the Windows bundle ships from the gvsbuild GTK runtime.
+#
+# gvsbuild's bin is ~120 MB; the app loads about half of it. This is the
+# measured set: run the packaged app on Windows, then
+#
+#   (Get-Process puzzle-timer).Modules |
+#     Where-Object FileName -like '*\bin\*' |
+#     ForEach-Object { Split-Path $_.FileName -Leaf }
+#
+# and re-derive the list after a GTK bump. Anything not listed here (librsvg,
+# protobuf, the C++ bindings, the gettext tools, the unused HarfBuzz modules)
+# is not loaded by the app, and GTK 4.22 renders its SVG icons itself.
+adwaita-1-0.dll
+cairo-2.dll
+cairo-gobject-2.dll
+cairo-script-interpreter-2.dll
+epoxy-0.dll
+ffi-8.dll
+fontconfig-1.dll
+freetype-6.dll
+fribidi-0.dll
+gdk_pixbuf-2.0-0.dll
+gio-2.0-0.dll
+glib-2.0-0.dll
+gmodule-2.0-0.dll
+gobject-2.0-0.dll
+graphene-1.0-0.dll
+gtk-4-1.dll
+harfbuzz.dll
+harfbuzz-subset.dll
+iconv.dll
+intl.dll
+jpeg62.dll
+libexpat.dll
+libpng16.dll
+ministream-1.dll
+pango-1.0-0.dll
+pangocairo-1.0-0.dll
+pangoft2-1.0-0.dll
+pangowin32-1.0-0.dll
+pcre2-8-0.dll
+pixman-1-0.dll
+tiff.dll
+zlib1.dll

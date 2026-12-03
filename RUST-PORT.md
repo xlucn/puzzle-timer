@@ -1117,15 +1117,20 @@ leg of the `windows` CI job. Measured on the same VM:
 
 | | V8 build | Chakra lite build |
 |---|---|---|
-| `puzzle-timer.exe` | 43 968 000 B | **1 916 928 B** |
-| portable zip | 64 103 338 B | **48 441 181 B** |
-| one-file `.exe` | 64 705 536 B | **49 043 968 B** |
+| `puzzle-timer.exe` | 43 403 264 B | **1 434 624 B** |
+| portable zip | 32 346 222 B | **16 708 654 B** |
+| one-file `.exe` | 32 877 056 B | **17 239 552 B** |
 | 206-type sweep, seed 42 | `7750f9e8…` | **`7750f9e8…`** |
-| first run of the one-file stub | 9 426 ms | 5 804 ms |
-| later runs | 137 ms | 141 ms |
 
-The sweep and `cargo test` both pass with the feature on; the zip keeps all 67
-DLLs and the icon, locale and loader fixes from the V8 packaging.
+The sweep and `cargo test` both pass with the feature on. Both zips carry the
+same 32 GTK runtime DLLs, the English and Chinese catalogs and the Chinese
+emoji data; GTK 4.22 renders SVG icons itself, so librsvg is not shipped. The
+one-file stub unpacks the archive once, keyed by version and checksum; later
+runs start the extracted copy directly.
+
+The release profile uses LTO, one codegen unit, `panic = "abort"` and stripped
+symbols. That accounts for about 0.5 MB of the V8 executable and 0.5 MB of the
+lite one; the rest of the saving is the DLL and data pruning.
 
 Warm-up is what makes the lite build usable: at context creation the engine
 generates one scramble of each cheap, common type (`333`, `222so`, `333oh`,

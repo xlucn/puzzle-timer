@@ -266,17 +266,30 @@ jobs:
           $stage = Join-Path $PWD 'stage\puzzle-timer'
           $bin = Join-Path $stage 'bin'
           New-Item -ItemType Directory -Force $bin | Out-Null
+
+          # The bundle's entry point, then the app it starts.
+          cargo build --locked --release --target x86_64-pc-windows-msvc `
+            --features "${{ matrix.features }} windows-bundle" --bin puzzle-timer-launcher
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item 'target\x86_64-pc-windows-msvc\release\puzzle-timer-launcher.exe' (Join-Path $stage 'Puzzle Timer.exe')
           Copy-Item 'target\x86_64-pc-windows-msvc\release\puzzle-timer.exe' $bin
-          Copy-Item "$gtk\bin\*.dll" $bin
-          if (Test-Path "$gtk\bin\gdk-pixbuf-query-loaders.exe") {
-            Copy-Item "$gtk\bin\gdk-pixbuf-query-loaders.exe" $bin
+
+          # Only the DLLs the app actually loads. gvsbuild's bin is 120 MB and
+          # most of it is tooling: librsvg, protobuf, the C++ bindings, the
+          # gettext tools. packaging/windows/runtime-dlls.txt is the measured
+          # list; re-derive it after a GTK bump.
+          $dlls = Get-Content 'packaging\windows\runtime-dlls.txt' |
+            Where-Object { $_ -and -not $_.TrimStart().StartsWith('#') } |
+            ForEach-Object { $_.Trim() }
+          foreach ($dll in $dlls) {
+            $source = Join-Path $gtk "bin\$dll"
+            if (!(Test-Path $source)) { throw "The GTK runtime is missing $dll" }
+            Copy-Item $source $bin
           }
 
           foreach ($relative in @(
-            'share\gtk-4.0', 'share\glib-2.0\schemas', 'share\icons',
-            'share\themes', 'share\locale', 'share\libadwaita-1',
-            'lib\gdk-pixbuf-2.0',
-            'lib\gtk-4.0', 'lib\gio\modules'
+            'share\glib-2.0\schemas', 'share\icons', 'share\libadwaita-1',
+            'share\locale\zh_CN'
           )) {
             $source = Join-Path $gtk $relative
             if (Test-Path $source) {
@@ -285,6 +298,12 @@ jobs:
               Copy-Item $source $destination -Recurse -Force
             }
           }
+          # GTK's emoji picker data is 6.6 MB of per-language gresources. The
+          # app's languages are English (GTK's built-in fallback) and Chinese.
+          $emoji = Join-Path $stage 'share\gtk-4.0\emoji'
+          New-Item -ItemType Directory -Force $emoji | Out-Null
+          Copy-Item "$gtk\share\gtk-4.0\emoji\zh.gresource" $emoji
+
           # The GTK runtime already ships `share\icons\hicolor`, and Copy-Item
           # nests a directory inside an existing destination, so the app's own
           # icons are merged into that theme instead of copied as a whole.
@@ -308,33 +327,12 @@ jobs:
           if (!$catalog) { throw 'Cargo did not produce the gettext catalogs' }
           Copy-Item $catalog.FullName (Join-Path $bin 'locale') -Recurse -Force
 
-          @'
-          @echo off
-          setlocal
-          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-puzzle-timer.ps1" %*
-          '@ | Set-Content (Join-Path $stage 'run-puzzle-timer.cmd') -Encoding ascii
-
-          @'
-          $ErrorActionPreference = 'Stop'
-          $root = $PSScriptRoot
-          $bin = Join-Path $root 'bin'
-          $env:PATH = "$bin;$env:PATH"
-          $env:GTK_DATA_PREFIX = $root
-          $env:GTK_EXE_PREFIX = $root
-          $env:GSETTINGS_SCHEMA_DIR = Join-Path $root 'share\glib-2.0\schemas'
-          $loaderDir = Join-Path $root 'lib\gdk-pixbuf-2.0\2.10.0\loaders'
-          $loaderQuery = Join-Path $bin 'gdk-pixbuf-query-loaders.exe'
-          if ((Test-Path $loaderQuery) -and (Test-Path $loaderDir)) {
-            $cache = Join-Path $root 'lib\gdk-pixbuf-2.0\2.10.0\loaders.cache'
-            $modules = Get-ChildItem $loaderDir -Filter '*.dll' | ForEach-Object FullName
-            if ($modules) {
-              & $loaderQuery $modules | Set-Content $cache -Encoding ascii
-              $env:GDK_PIXBUF_MODULE_FILE = $cache
-            }
+          if (!(Test-Path (Join-Path $stage 'Puzzle Timer.exe'))) {
+            throw 'The bundle has no entry point'
           }
-          & (Join-Path $bin 'puzzle-timer.exe') @args
-          exit $LASTEXITCODE
-          '@ | Set-Content (Join-Path $stage 'run-puzzle-timer.ps1') -Encoding utf8
+          if (Get-ChildItem $stage -Include '*.cmd', '*.ps1' -Recurse) {
+            throw 'The bundle must not ship a script launcher'
+          }
 
           Compress-Archive -Path "$stage\*" -DestinationPath "puzzle-timer-$label$suffix-${{ matrix.suffix }}.zip"
 
@@ -417,7 +415,7 @@ jobs:
             echo
             echo "- \`puzzle-timer$suffix-linux-x86_64.tar.gz\` and \`puzzle-timer$suffix-linux-aarch64.tar.gz\` — the files they install into \`/usr\`"
             echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
-            echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; run \`run-puzzle-timer.cmd\`"
+            echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; double-click \`Puzzle Timer.exe\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64.exe\` — the same bundle as one file, which unpacks itself into \`%LOCALAPPDATA%\` on first run"
             echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` and \`…-lite.exe\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
             echo

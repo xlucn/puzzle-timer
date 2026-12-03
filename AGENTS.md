@@ -228,6 +228,16 @@ src/
 - **M16/M17** package the Rust binary for AUR and Flatpak. The Windows x86_64
   zip is a CI artifact, not an installer or package-manager submission.
   README/BUILD/AppStream work remains hand-written prose, not generated.
+- **The Windows zip's entry is a Rust shim, not a script.** `Puzzle Timer.exe`
+  (from `src/bin/launcher.rs`) sets the GTK environment and starts
+  `bin\puzzle-timer.exe`; the one-file stub shares
+  `src/bin/windows/launch.rs` after unpacking. Never reintroduce a `.cmd` or
+  `.ps1` launcher.
+- **`packaging/windows/runtime-dlls.txt` is the DLL set the bundle ships**, the
+  modules a running bundle actually loads from the gvsbuild `bin`; re-derive it
+  after a GTK bump. GTK 4.22 renders SVG icons itself, so librsvg stays out.
+  The bundle also ships only the English/Chinese catalogs and the Chinese
+  emoji data; the rest of the GTK locale and emoji files are left behind.
 
 ## Commands
 

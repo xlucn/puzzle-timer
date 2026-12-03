@@ -34,11 +34,16 @@ Windows GTK runtime, so the default build uses the parity-checked V8 backend
 
 Each build comes in two shapes:
 
-- `puzzle-timer-…-windows-x86_64.zip` — extract it and launch
-  `run-puzzle-timer.cmd`.
+- `puzzle-timer-…-windows-x86_64.zip` — extract it and double-click
+  `Puzzle Timer.exe`. It is a small launcher that points the app at the GTK
+  runtime in the same folder; there is no `.cmd` or PowerShell script.
 - `puzzle-timer-…-windows-x86_64.exe` — the same files in one executable. It
   unpacks itself into `%LOCALAPPDATA%\Programs\puzzle-timer` on first run and
   starts the app; later runs reuse that copy.
+
+The bundle ships only the GTK runtime DLLs the app loads, plus the English and
+Chinese catalogs; the lite build's unpacked folder is about 45 MB instead of a
+full GTK install. The default build adds the V8 engine to its executable.
 
 The `…-lite` files are the same app on the script engine Windows already ships
 (`chakra.dll`), so the executable is much smaller. The trade-off is the first

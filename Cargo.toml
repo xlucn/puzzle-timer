@@ -35,6 +35,14 @@ name = "puzzle-timer-bootstrap"
 path = "src/bin/bootstrap.rs"
 required-features = ["windows-bundle"]
 
+# The portable zip's entry point: a console-free executable at the bundle root
+# that starts `bin\puzzle-timer.exe`. The same launch code serves the one-file
+# stub above, so it is packaging glue and stays behind the same feature.
+[[bin]]
+name = "puzzle-timer-launcher"
+path = "src/bin/launcher.rs"
+required-features = ["windows-bundle"]
+
 # JSC is the default engine: the executable links the system library and stays
 # small. The V8 backend is selected with `--features v8-engine` on platforms
 # without JavaScriptCore (the Windows CI build); `chakra-engine` is the Windows
@@ -70,3 +78,12 @@ v8-engine = ["dep:v8"]
 # §11), so the Windows lite build warms the common ones at startup.
 chakra-engine = []
 windows-bundle = ["dep:zip"]
+
+# The release binaries are distributed, and the Windows ones carry GTK and,
+# in the default build, V8. Link-time optimisation and one codegen unit cost
+# build time for a smaller, faster binary; symbols are not shipped.
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
