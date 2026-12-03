@@ -25,13 +25,29 @@ The Linux packages must be new enough to carry GTK 4.22, libadwaita 1.9 and
 JavaScriptCore 6. These source-build instructions are for Linux; the Windows
 CI bundle uses the V8 engine and the MSVC GTK stack described below.
 
-## Windows CI bundle
+## Windows builds
 
-GitHub Actions builds an x86_64 MSVC bundle with GTK 4, libadwaita, V8 and the
-gettext catalogs. JavaScriptCoreGTK is not available in the Windows GTK runtime,
-so this target selects the parity-checked V8 backend with `--features v8-engine`.
-The zip includes the GTK runtime and catalogs; extract it and launch
-`run-puzzle-timer.cmd`.
+GitHub Actions builds x86_64 MSVC bundles with GTK 4, libadwaita, the gettext
+catalogs and a scramble engine. JavaScriptCoreGTK is not available in the
+Windows GTK runtime, so the default build uses the parity-checked V8 backend
+(`--features v8-engine`).
+
+Each build comes in two shapes:
+
+- `puzzle-timer-…-windows-x86_64.zip` — extract it and launch
+  `run-puzzle-timer.cmd`.
+- `puzzle-timer-…-windows-x86_64.exe` — the same files in one executable. It
+  unpacks itself into `%LOCALAPPDATA%\Programs\puzzle-timer` on first run and
+  starts the app; later runs reuse that copy.
+
+The `…-lite` files are the same app on the script engine Windows already ships
+(`chakra.dll`), so the executable is much smaller. The trade-off is the first
+scramble of a type: that engine compiles a type's solver when it is first used,
+which is quick for the 3×3 but can take many seconds for Roux, MegaMinx and a
+few others. The type chooser marks those rows (slow). The default V8 files do
+not have that pause. To build that variant
+yourself on Windows, pass `--features chakra-engine`; it is Windows-only and
+cannot be combined with `v8-engine`.
 
 ## Build and run
 
@@ -82,15 +98,6 @@ get the debug profile, which is what a bare `meson setup builddir` builds.
 The install step is the only one that needs Meson, and it runs
 `cargo build --locked`, so `Cargo.lock` decides the dependency versions. The
 verification probe (`scramble_sweep`) stays a `cargo` target.
-
-## Windows CI bundle
-
-GitHub Actions builds an x86_64 MSVC bundle with GTK 4, libadwaita, V8 and the
-gettext catalogs. JavaScriptCoreGTK is not available in the Windows GTK runtime,
-so this target selects the already parity-checked V8 backend with
-`--features v8-engine`. The zip includes the GTK runtime; launch
-`run-puzzle-timer.cmd`. The first draft has not been tested locally—check the
-artifact produced by GitHub Actions.
 
 ### Uninstalling
 

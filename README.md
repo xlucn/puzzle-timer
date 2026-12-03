@@ -77,6 +77,7 @@ GitHub Actions publishes nightly builds for
 - x86_64 Linux (glibc)
 - aarch64 Linux (glibc)
 - x86_64 Windows (MSVC)
+- x86_64 Windows lite version (MSVC)
 
 ### Build from source
 
