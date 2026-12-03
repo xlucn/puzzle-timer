@@ -236,7 +236,8 @@ src/
   modules a running bundle actually loads from the gvsbuild `bin`; re-derive it
   after a GTK bump. GTK 4.22 renders SVG icons itself, so librsvg stays out.
   The bundle also ships only the English/Chinese catalogs and the Chinese
-  emoji data; the rest of the GTK locale and emoji files are left behind.
+  emoji data; the rest of the GTK locale and emoji files are left behind, and
+  Adwaita's X11 cursor theme is removed because Windows uses native cursors.
 
 ## Commands
 

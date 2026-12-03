@@ -298,6 +298,11 @@ jobs:
               Copy-Item $source $destination -Recurse -Force
             }
           }
+          # The Adwaita cursor theme is X11-only and never listed by
+          # `index.theme`; Windows uses native cursors. It is 4 MB of .ani/.cur.
+          $cursors = Join-Path $stage 'share\icons\Adwaita\cursors'
+          if (Test-Path $cursors) { Remove-Item $cursors -Recurse -Force }
+
           # GTK's emoji picker data is 6.6 MB of per-language gresources. The
           # app's languages are English (GTK's built-in fallback) and Chinese.
           $emoji = Join-Path $stage 'share\gtk-4.0\emoji'
@@ -334,7 +339,17 @@ jobs:
             throw 'The bundle must not ship a script launcher'
           }
 
-          Compress-Archive -Path "$stage\*" -DestinationPath "puzzle-timer-$label$suffix-${{ matrix.suffix }}.zip"
+          # 7-Zip's deflate is smaller than Compress-Archive's at the same
+          # level, and Windows extracts a plain zip without extra tooling.
+          $archive = Join-Path $PWD "puzzle-timer-$label$suffix-${{ matrix.suffix }}.zip"
+          if (Test-Path $archive) { Remove-Item $archive -Force }
+          Push-Location $stage
+          try {
+            & 7z.exe a -tzip -mx=9 -bso0 -bsp0 $archive '*'
+            if ($LASTEXITCODE -ne 0) { throw "7-Zip could not create $archive" }
+          } finally {
+            Pop-Location
+          }
 
       - uses: actions/upload-artifact@v7
         with:

@@ -1118,12 +1118,15 @@ leg of the `windows` CI job. Measured on the same VM:
 | | V8 build | Chakra lite build |
 |---|---|---|
 | `puzzle-timer.exe` | 43 403 264 B | **1 434 624 B** |
-| portable zip | 32 346 222 B | **16 708 654 B** |
+| portable zip | 29 178 751 B | **14 188 438 B** |
 | 206-type sweep, seed 42 | `7750f9e8…` | **`7750f9e8…`** |
 
 The sweep and `cargo test` both pass with the feature on. Both zips carry the
 same 32 GTK runtime DLLs, the English and Chinese catalogs and the Chinese
 emoji data; GTK 4.22 renders SVG icons itself, so librsvg is not shipped.
+Adwaita's X11 cursor theme is dropped (Windows uses native cursors), and the
+archive is packed with 7-Zip's deflate at `-mx=9`, which beats
+`Compress-Archive` by about 0.7 MB on the lite build.
 
 The release profile uses LTO, one codegen unit, `panic = "abort"` and stripped
 symbols. That accounts for about 0.5 MB of the V8 executable and 0.5 MB of the

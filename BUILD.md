@@ -40,7 +40,7 @@ Each build is a portable zip:
   deleting the folder removes the app.
 
 The bundle ships only the GTK runtime DLLs the app loads, plus the English and
-Chinese catalogs; the lite build's unpacked folder is about 45 MB instead of a
+Chinese catalogs; the lite build's unpacked folder is about 40 MB instead of a
 full GTK install. The default build adds the V8 engine to its executable.
 
 The `…-lite` files are the same app on the script engine Windows already ships
