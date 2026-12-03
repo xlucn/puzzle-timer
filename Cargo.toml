@@ -26,22 +26,13 @@ path = "src/bin/scramble_sweep.rs"
 name = "i18n_pot"
 path = "src/bin/i18n_pot.rs"
 
-# Turns the packaged Windows folder into one click-to-run .exe: the zip is
-# embedded at build time (`PUZZLE_TIMER_BUNDLE`) and unpacked next to the user's
-# programs on first run. It is packaging glue for the Windows job, not part of
-# the app, so the dependency and the binary both stay behind a feature.
-[[bin]]
-name = "puzzle-timer-bootstrap"
-path = "src/bin/bootstrap.rs"
-required-features = ["windows-bundle"]
-
 # The portable zip's entry point: a console-free executable at the bundle root
-# that starts `bin\puzzle-timer.exe`. The same launch code serves the one-file
-# stub above, so it is packaging glue and stays behind the same feature.
+# that starts `bin\puzzle-timer.exe`. It is packaging glue for the Windows job,
+# not part of the app, so it stays behind a feature.
 [[bin]]
 name = "puzzle-timer-launcher"
 path = "src/bin/launcher.rs"
-required-features = ["windows-bundle"]
+required-features = ["windows-launcher"]
 
 # JSC is the default engine: the executable links the system library and stays
 # small. The V8 backend is selected with `--features v8-engine` on platforms
@@ -66,9 +57,6 @@ libc = "0.2"
 # wall-clock fallback.
 getrandom = "0.3"
 v8 = { version = "=150.4.0", optional = true }
-# Only `puzzle-timer-bootstrap` reads the bundle, and only the Windows job
-# builds it: deflate is all a `Compress-Archive` zip uses.
-zip = { version = "9", optional = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [features]
 default = []
@@ -77,7 +65,7 @@ v8-engine = ["dep:v8"]
 # with Windows. The first use of a type pays its JIT compilation (RUST-PORT.md
 # §11), so the Windows lite build warms the common ones at startup.
 chakra-engine = []
-windows-bundle = ["dep:zip"]
+windows-launcher = []
 
 # The release binaries are distributed, and the Windows ones carry GTK and,
 # in the default build, V8. Link-time optimisation and one codegen unit cost

@@ -2,8 +2,7 @@
 //!
 //! Double-clicking `Puzzle Timer.exe` at the bundle root starts
 //! `bin\puzzle-timer.exe` with the GTK environment set, without the console
-//! window a `.cmd` or PowerShell script flashes. The one-file stub embeds the
-//! same bundle and uses the same launch code after unpacking.
+//! window a `.cmd` or PowerShell script flashes.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 

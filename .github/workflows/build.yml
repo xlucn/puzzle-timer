@@ -269,7 +269,7 @@ jobs:
 
           # The bundle's entry point, then the app it starts.
           cargo build --locked --release --target x86_64-pc-windows-msvc `
-            --features "${{ matrix.features }} windows-bundle" --bin puzzle-timer-launcher
+            --features "${{ matrix.features }} windows-launcher" --bin puzzle-timer-launcher
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item 'target\x86_64-pc-windows-msvc\release\puzzle-timer-launcher.exe' (Join-Path $stage 'Puzzle Timer.exe')
           Copy-Item 'target\x86_64-pc-windows-msvc\release\puzzle-timer.exe' $bin
@@ -336,37 +336,11 @@ jobs:
 
           Compress-Archive -Path "$stage\*" -DestinationPath "puzzle-timer-$label$suffix-${{ matrix.suffix }}.zip"
 
-      - name: Wrap the bundle into one click-to-run executable
-        shell: pwsh
-        run: |
-          $label = '${{ needs.version.outputs.label }}'
-          $suffix = '${{ needs.version.outputs.suffix }}'
-          $bundle = Get-ChildItem "puzzle-timer-*-${{ matrix.suffix }}.zip" | Select-Object -First 1
-          if (!$bundle) { throw 'The portable bundle was not produced' }
-
-          # The stub embeds the archive at compile time, so it is built after the
-          # packaging step and reads it from the environment.
-          $env:PUZZLE_TIMER_BUNDLE = $bundle.FullName
-          # The app's own feature set, so Cargo reuses the crates it just built.
-          cargo build --locked --release --target x86_64-pc-windows-msvc `
-            --features "${{ matrix.features }} windows-bundle" --bin puzzle-timer-bootstrap
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          $stub = 'target\x86_64-pc-windows-msvc\release\puzzle-timer-bootstrap.exe'
-          $single = "puzzle-timer-$label$suffix-${{ matrix.suffix }}.exe"
-          Copy-Item $stub $single
-          # A stub smaller than the archive would mean the bundle was not embedded.
-          if ((Get-Item $single).Length -lt $bundle.Length) {
-            throw "The one-file executable does not carry the bundle ($single)"
-          }
-          Write-Output "$single ($((Get-Item $single).Length) bytes) embeds $($bundle.Name)"
-
       - uses: actions/upload-artifact@v7
         with:
           name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-${{ matrix.suffix }}
           path: |
             puzzle-timer-*-${{ matrix.suffix }}.zip
-            puzzle-timer-*-${{ matrix.suffix }}.exe
           if-no-files-found: error
 
   # The rolling pre-release. Every build job must finish first, so this waits
@@ -403,9 +377,7 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer$suffix-linux-$arch.flatpak"
           done
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer$suffix-windows-x86_64.zip"
-          mv "dist/puzzle-timer-$label$suffix-windows-x86_64.exe" "out/puzzle-timer$suffix-windows-x86_64.exe"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer$suffix-windows-x86_64-lite.zip"
-          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.exe" "out/puzzle-timer$suffix-windows-x86_64-lite.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
 
           {
@@ -416,8 +388,7 @@ jobs:
             echo "- \`puzzle-timer$suffix-linux-x86_64.tar.gz\` and \`puzzle-timer$suffix-linux-aarch64.tar.gz\` — the files they install into \`/usr\`"
             echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; double-click \`Puzzle Timer.exe\`"
-            echo "- \`puzzle-timer$suffix-windows-x86_64.exe\` — the same bundle as one file, which unpacks itself into \`%LOCALAPPDATA%\` on first run"
-            echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` and \`…-lite.exe\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
+            echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
             echo
             echo "A development build, not a release: it may be broken and carries no changelog."
           } > notes.md
@@ -480,9 +451,7 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer-$version-linux-$arch.flatpak"
           done
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer-$version-windows-x86_64.zip"
-          mv "dist/puzzle-timer-$label$suffix-windows-x86_64.exe" "out/puzzle-timer-$version-windows-x86_64.exe"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer-$version-windows-x86_64-lite.zip"
-          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.exe" "out/puzzle-timer-$version-windows-x86_64-lite.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
 
           if gh release view "$tag" >/dev/null 2>&1; then

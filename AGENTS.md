@@ -217,9 +217,9 @@ src/
 - **CI builds Linux x86_64 and aarch64 natively** on the `ubuntu-26.04` and
   `ubuntu-26.04-arm` runners, both the tarball and the Flatpak: no Arch
   container, no cross-compile. A separate native `windows-2025` job publishes
-  two x86_64 MSVC portable zips and their one-file `.exe` twins: the default
-  on V8 and the `-lite` build on the in-box `chakra.dll`, both with gvsbuild.
-  They are not Windows installers. The Linux tarball therefore inherits 26.04's glibc
+  two x86_64 MSVC portable zips: the default on V8 and the `-lite` build on the
+  in-box `chakra.dll`, both with gvsbuild. They are not Windows installers. The
+  Linux tarball therefore inherits 26.04's glibc
   floor; lowering the `gtk4` feature below `v4_22` is what would let an older
   distribution build it. Anything but a `v*` tag is a development build: its
   files carry `-nightly` and the app reports the label as its version, which
@@ -229,9 +229,8 @@ src/
   zip is a CI artifact, not an installer or package-manager submission.
   README/BUILD/AppStream work remains hand-written prose, not generated.
 - **The Windows zip's entry is a Rust shim, not a script.** `Puzzle Timer.exe`
-  (from `src/bin/launcher.rs`) sets the GTK environment and starts
-  `bin\puzzle-timer.exe`; the one-file stub shares
-  `src/bin/windows/launch.rs` after unpacking. Never reintroduce a `.cmd` or
+  (from `src/bin/launcher.rs`, using `src/bin/windows/launch.rs`) sets the GTK
+  environment and starts `bin\puzzle-timer.exe`. Never reintroduce a `.cmd` or
   `.ps1` launcher.
 - **`packaging/windows/runtime-dlls.txt` is the DLL set the bundle ships**, the
   modules a running bundle actually loads from the gvsbuild `bin`; re-derive it

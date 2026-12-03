@@ -32,14 +32,12 @@ catalogs and a scramble engine. JavaScriptCoreGTK is not available in the
 Windows GTK runtime, so the default build uses the parity-checked V8 backend
 (`--features v8-engine`).
 
-Each build comes in two shapes:
+Each build is a portable zip:
 
-- `puzzle-timer-…-windows-x86_64.zip` — extract it and double-click
+- `puzzle-timer-…-windows-x86_64.zip` — extract it anywhere and double-click
   `Puzzle Timer.exe`. It is a small launcher that points the app at the GTK
-  runtime in the same folder; there is no `.cmd` or PowerShell script.
-- `puzzle-timer-…-windows-x86_64.exe` — the same files in one executable. It
-  unpacks itself into `%LOCALAPPDATA%\Programs\puzzle-timer` on first run and
-  starts the app; later runs reuse that copy.
+  runtime in the same folder; there is no `.cmd` or PowerShell script, and
+  deleting the folder removes the app.
 
 The bundle ships only the GTK runtime DLLs the app loads, plus the English and
 Chinese catalogs; the lite build's unpacked folder is about 45 MB instead of a

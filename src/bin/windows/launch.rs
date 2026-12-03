@@ -1,8 +1,7 @@
 //! Starting the app from a copied GTK runtime.
 //!
-//! Both Windows entry points use this: the bundle's `Puzzle Timer.exe` shim
-//! and the one-file stub after it has unpacked itself. The GTK folder cannot
-//! be found on its own, so the launcher points the process at `bin` and at the
+//! The bundle's `Puzzle Timer.exe` shim uses this. The GTK folder cannot be
+//! found on its own, so the launcher points the process at `bin` and at the
 //! data directories that sit next to it.
 
 #[cfg(windows)]
