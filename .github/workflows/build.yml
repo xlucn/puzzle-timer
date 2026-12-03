@@ -71,11 +71,7 @@ jobs:
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
           echo "Cargo.toml says $version; artifacts are named puzzle-timer-$label$suffix-*"
 
-  # TEMPORARY: validate the Windows bundle without spending time on Linux builds.
-  # Remove these gates once the Windows job is working; publication jobs will
-  # remain skipped while they depend on these disabled Linux artifacts.
   tarball:
-    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -121,7 +117,6 @@ jobs:
           path: puzzle-timer-*.tar.gz
 
   flatpak:
-    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -162,8 +157,22 @@ jobs:
           arch: ${{ matrix.arch }}
           cache-key: flatpak-${{ matrix.arch }}-${{ github.sha }}
 
+  # Two engines, two artifacts. V8 is the default and carries the engine in the
+  # executable; Chakra uses the in-box chakra.dll, so the lite build is a
+  # fraction of the size but pays a lazy-JIT spike on the first use of a type
+  # (RUST-PORT.md §11).
   windows:
     needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: v8
+            features: v8-engine
+            suffix: windows-x86_64
+          - engine: chakra
+            features: chakra-engine
+            suffix: windows-x86_64-lite
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
@@ -235,17 +244,17 @@ jobs:
             "PUZZLE_TIMER_VERSION=${{ needs.version.outputs.label }}" >> $env:GITHUB_ENV
           }
 
-      - name: Test with V8 and sweep every scramble type
+      - name: Test with ${{ matrix.engine }} and sweep every scramble type
         shell: pwsh
         run: |
-          cargo test --locked --target x86_64-pc-windows-msvc --features v8-engine
+          cargo test --locked --target x86_64-pc-windows-msvc --features ${{ matrix.features }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $sweep = cargo run --locked --release --target x86_64-pc-windows-msvc --features v8-engine --bin scramble_sweep
+          $sweep = cargo run --locked --release --target x86_64-pc-windows-msvc --features ${{ matrix.features }} --bin scramble_sweep
           $sweepOutput = $sweep -join [Environment]::NewLine
           if ($LASTEXITCODE -ne 0 -or $sweepOutput -notmatch 'OK=206 empty=0 images=177 failures=0 total=206') {
-            throw "The V8 engine did not pass the 206-type scramble sweep: $sweepOutput"
+            throw "The ${{ matrix.engine }} engine did not pass the 206-type scramble sweep: $sweepOutput"
           }
-          cargo build --locked --release --target x86_64-pc-windows-msvc --features v8-engine --bin puzzle-timer
+          cargo build --locked --release --target x86_64-pc-windows-msvc --features ${{ matrix.features }} --bin puzzle-timer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build and package the portable Windows bundle
@@ -327,12 +336,39 @@ jobs:
           exit $LASTEXITCODE
           '@ | Set-Content (Join-Path $stage 'run-puzzle-timer.ps1') -Encoding utf8
 
-          Compress-Archive -Path "$stage\*" -DestinationPath "puzzle-timer-$label$suffix-windows-x86_64.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath "puzzle-timer-$label$suffix-${{ matrix.suffix }}.zip"
+
+      - name: Wrap the bundle into one click-to-run executable
+        shell: pwsh
+        run: |
+          $label = '${{ needs.version.outputs.label }}'
+          $suffix = '${{ needs.version.outputs.suffix }}'
+          $bundle = Get-ChildItem "puzzle-timer-*-${{ matrix.suffix }}.zip" | Select-Object -First 1
+          if (!$bundle) { throw 'The portable bundle was not produced' }
+
+          # The stub embeds the archive at compile time, so it is built after the
+          # packaging step and reads it from the environment.
+          $env:PUZZLE_TIMER_BUNDLE = $bundle.FullName
+          # The app's own feature set, so Cargo reuses the crates it just built.
+          cargo build --locked --release --target x86_64-pc-windows-msvc `
+            --features "${{ matrix.features }} windows-bundle" --bin puzzle-timer-bootstrap
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $stub = 'target\x86_64-pc-windows-msvc\release\puzzle-timer-bootstrap.exe'
+          $single = "puzzle-timer-$label$suffix-${{ matrix.suffix }}.exe"
+          Copy-Item $stub $single
+          # A stub smaller than the archive would mean the bundle was not embedded.
+          if ((Get-Item $single).Length -lt $bundle.Length) {
+            throw "The one-file executable does not carry the bundle ($single)"
+          }
+          Write-Output "$single ($((Get-Item $single).Length) bytes) embeds $($bundle.Name)"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-windows-x86_64
-          path: puzzle-timer-*-windows-x86_64.zip
+          name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-${{ matrix.suffix }}
+          path: |
+            puzzle-timer-*-${{ matrix.suffix }}.zip
+            puzzle-timer-*-${{ matrix.suffix }}.exe
           if-no-files-found: error
 
   # The rolling pre-release. Every build job must finish first, so this waits
@@ -369,6 +405,9 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-$arch.flatpak" "out/puzzle-timer$suffix-$arch.flatpak"
           done
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer$suffix-windows-x86_64.zip"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64.exe" "out/puzzle-timer$suffix-windows-x86_64.exe"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer$suffix-windows-x86_64-lite.zip"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.exe" "out/puzzle-timer$suffix-windows-x86_64-lite.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
 
           {
@@ -379,6 +418,8 @@ jobs:
             echo "- \`puzzle-timer$suffix-x86_64.tar.gz\` and \`puzzle-timer$suffix-aarch64.tar.gz\` — the files they install into \`/usr\`"
             echo "- \`puzzle-timer$suffix-x86_64.flatpak\` and \`puzzle-timer$suffix-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; run \`run-puzzle-timer.cmd\`"
+            echo "- \`puzzle-timer$suffix-windows-x86_64.exe\` — the same bundle as one file, which unpacks itself into \`%LOCALAPPDATA%\` on first run"
+            echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` and \`…-lite.exe\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
             echo
             echo "A development build, not a release: it may be broken and carries no changelog."
           } > notes.md
@@ -441,6 +482,9 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-$arch.flatpak" "out/puzzle-timer-$version-$arch.flatpak"
           done
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer-$version-windows-x86_64.zip"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64.exe" "out/puzzle-timer-$version-windows-x86_64.exe"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer-$version-windows-x86_64-lite.zip"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.exe" "out/puzzle-timer-$version-windows-x86_64-lite.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
 
           if gh release view "$tag" >/dev/null 2>&1; then

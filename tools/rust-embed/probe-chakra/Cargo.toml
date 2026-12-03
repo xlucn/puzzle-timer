@@ -1,0 +1,15 @@
+[package]
+name = "probe-chakra"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "probe-chakra"
+path = "src/main.rs"
+
+# chakra.dll is loaded with LoadLibrary at run time, so there is no link
+# dependency and no crate: the probe (and the app's lite build) adds no bytes
+# for the engine itself.
+[target.'cfg(windows)'.dependencies]
+probe-common = { path = "../probe-common" }

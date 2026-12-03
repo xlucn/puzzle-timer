@@ -39,8 +39,7 @@ pub fn bundle_path() -> PathBuf {
 /// ordering.
 pub fn types_json() -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../types.json");
-    std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
 }
 
 /// The host shim: everything the bundle expects from a Node-ish global.
@@ -58,78 +57,17 @@ pub fn types_json() -> String {
 ///     the shared seeded RNG, corrupting every later type in the dump.
 ///   - `String.prototype.substr`: guarded, because boa 0.22 omits this
 ///     Annex B method and exactly 3 types (`pyrm`, `mpyr`, `333noob`) call it.
-pub const SHIM: &str = r#"
-(function(){
-  var g = globalThis;
-  g.global = g;
-  g.process = {};
-  g.require = function(){ return {}; };
-  g.module = { exports: {} };
-  g.console = { log: function(){}, warn: function(){}, error: function(){} };
-
-  g.SCRAMBLE_NOOBST = [
-    ['turn the top face', 'turn the bottom face'],
-    ['turn the right face', 'turn the left face'],
-    ['turn the front face', 'turn the back face']
-  ];
-  g.SCRAMBLE_NOOBSS =
-    ' clockwise by 90 degrees,| counterclockwise by 90 degrees,| by 180 degrees,';
-
-  if (!String.prototype.substr) {
-    String.prototype.substr = function(start, len) {
-      var s = String(this);
-      start = start < 0 ? Math.max(s.length + start, 0) : Math.min(start, s.length);
-      if (len === undefined) return s.slice(start);
-      return s.slice(start, start + Math.max(len, 0));
-    };
-  }
-  return 'shim-ok';
-})()
-"#;
+pub const SHIM: &str = include_str!("../../shim.js");
 
 /// The JS every probe runs: seed once, then walk the catalogue in lockstep,
 /// calling `getImage` between scrambles so the RNG stream stays aligned with
 /// the Node reference (which does the same). Returns an expression that
 /// evaluates to one string holding both the dump and the counts.
 pub fn sweep_expr(types: &str) -> String {
+    // The template is a file so the ES5 hosts that cannot use these crates
+    // (JScript 9 runs through COM from PowerShell) execute the same script.
     let types = types.replace('\\', "\\\\").replace('\'', "\\'");
-    format!(
-        r#"
-      (function(){{
-        var c = globalThis.module.exports;
-        var types = JSON.parse('{types}');
-        c.setSeed('42');
-        var ok = 0, empty = 0, img = 0, failed = [], slow = [], dump = [];
-        var tAll = Date.now();
-        for (var i = 0; i < types.length; i++) {{
-          var ty = types[i];
-          var s0 = Date.now();
-          var scr;
-          try {{ scr = c.getScramble(ty.id, ty.len); }}
-          catch (e) {{ failed.push(ty.id + ': scramble ERROR ' + e.message); continue; }}
-          slow.push([Date.now() - s0, ty.id]);
-          dump.push(ty.id + '\t' + JSON.stringify(String(scr)));
-          if (String(scr).trim() === '') {{ empty++; }} else {{ ok++; }}
-          try {{
-            var im = c.getImage(scr, ty.id);
-            if (typeof im === 'string' && im.length) img++;
-          }} catch (e) {{ failed.push(ty.id + ': image ERROR ' + e.message); }}
-        }}
-        slow.sort(function(a, b) {{ return b[0] - a[0]; }});
-        var out = [];
-        out.push('generated OK=' + ok + ' empty=' + empty + ' images=' + img +
-                 ' failures=' + failed.length + ' total=' + types.length);
-        for (var i = 0; i < failed.length; i++) out.push('  FAIL ' + failed[i]);
-        out.push('sweep wall time: ' + (Date.now() - tAll) + 'ms');
-        out.push('slowest types:');
-        for (var i = 0; i < Math.min(5, slow.length); i++) {{
-          out.push('  ' + slow[i][1] + ' ' + slow[i][0] + 'ms');
-        }}
-        return '===DUMP===\n' + dump.join('\n') + '\n===COUNTS===\n' + out.join('\n');
-      }})()
-    "#,
-        types = types
-    )
+    include_str!("../../sweep.js").replace("__TYPES__", &types)
 }
 
 /// `sweep_expr` with an `fs` hand-off appended, for engines whose bridge

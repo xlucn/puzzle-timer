@@ -12,6 +12,11 @@
 # Their byte-identical results are already recorded in RUST-PORT.md, so they
 # only need re-running when an engine bumps (e.g. boa gaining String.substr).
 #
+# Windows in-box engines are separate probes: probe-chakra (Rust, Windows only)
+# and the two PowerShell scripts (probe-active-script.ps1,
+# probe-webview2-engine.ps1). They are not part of this script; see
+# ../RUST-PORT.md §11 for their measured results.
+#
 # See ../RUST-PORT.md for what these numbers meant the last time they ran.
 set -uo pipefail
 cd "$(dirname "$0")"

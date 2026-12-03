@@ -964,3 +964,195 @@ this: only the engine was tested — no GTK/UI code was written in Vala, so
 and WebKit's headers say nothing about threads, so the rule to hold is *one
 thread owns the context* (marshal results back with `Idle.add`), which the
 `--thread` run demonstrates for creation and use, not for cross-thread access.
+
+## 11. Windows in-box engines (measured on Windows 11 26100, x86_64)
+
+§4 and §5 chose V8 on Windows only because JavaScriptCoreGTK is not
+available there. That choice costs **43 968 000 B** in `puzzle-timer.exe`.
+This section asks the other question: can the Windows build use an engine the
+OS already ships, so it stops carrying V8? Three probes answer it, all in
+`tools/rust-embed/` and all running the same shim, bundle, catalogue and seed
+as `run.sh`:
+
+| probe | engine | what it exercises |
+|---|---|---|
+| `probe-chakra` (Rust) | `chakra.dll` through JsRT | the real in-process candidate |
+| `probe-active-script.ps1` | `IActiveScript` COM | JScript 9 and JScript 5.8 |
+| `probe-webview2-engine.ps1` | Edge/WebView2's Chromium | the modern V8 engine Windows also has |
+
+### The engines on this machine
+
+| engine | binary | version | API | language level |
+|---|---|---|---|---|
+| Chakra (EdgeHTML) | `chakra.dll`, 7 938 048 B | 11.00.26100.9278 | JsRT: flat C, `LoadLibrary` at run time | ES5 + the ES6 library pieces the bundle uses |
+| JScript 9, bare host | `jscript9Legacy.dll` | 11.00.26100.9949 | `IActiveScript` / `IActiveScriptParse64` | ES3 |
+| JScript 5.8 | `jscript.dll`, 835 584 B | 10.0.26100.9949 | `IActiveScript` / `IActiveScriptParse64` | ES3 |
+| WebView2 / Edge | runtime 158.0.4370.45 | Chromium 158 | COM plus `WebView2Loader.dll`, a window and a message pump | ES2024 |
+
+`jscript9.dll` itself is registered under several CLSIDs, but they either do
+not expose `IActiveScript` or expose the same ES3 language as
+`jscript9Legacy.dll`. IE11's ES5 mode is supplied by mshtml's document mode,
+not by the standalone engine.
+
+### Results
+
+| probe | bundle load | sweep | parity | cold sweep | warm sweep |
+|---|---|---|---|---|---|
+| Chakra / JsRT | 57–83 ms | 206/206, 177 images, 0 failures | **byte-identical** (`7750f9e8…`) | 64.5–65.8 s | **16.6 s** |
+| JScript 9 legacy | parse fails | — | — | — | — |
+| JScript 5.8 | parse fails | — | — | — | — |
+| Edge / WebView2 engine | — | 206/206, 177 images, 0 failures | **byte-identical** (`7750f9e8…`) | 10.1–10.5 s | — |
+| Node reference | — | 206/206 | — | 6.3 s | — |
+| JavaScriptCore (host) | — | 206/206 | byte-identical | 7.8–9.9 s | — |
+
+The Edge numbers include a browser process and a headless page load; its
+per-type times are V8-shaped (`mgmso` 2.1 s, `444wca` 1.6 s, `roux` 0.4 s).
+The Chakra numbers are the same context twice: the second pass reuses the JIT
+output, which is what a long-lived app session would see after the first use
+of each type.
+
+### Chakra: correct, zero bytes, and a first-use cliff
+
+The probe resolves JsRT from `C:\Windows\System32\chakra.dll` with
+`LoadLibrary`/`GetProcAddress`; it links nothing. `probe-chakra.exe` is
+**190 464 B**, so the engine costs no app bytes at all. The feature check
+inside the same runtime reports:
+
+```
+object | function | function | function | undefined
+JSON    Promise  Array.isArray  Object.assign  globalThis
+```
+
+The bundle also uses `Symbol.iterator` and `WeakMap`; it runs, so those exist
+in this build. `globalThis` does not, which the shim already handles.
+
+The sweep is byte-identical, but the cost is not uniform:
+
+| type | first use, cold | warm |
+|---|---|---|
+| `333` + image | 98 ms | 8 ms |
+| `roux` | **16.9 s** | 1 ms |
+| `mgmso` | 7.7 s | **5.0 s** |
+| `3gen_L` | 7.0 s | 1 ms |
+| `dmdso` | 6.0 s | <1 ms |
+| `333drud` | 4.5 s | 2 ms |
+| `444wca` | 2.8 s | 0.5 s |
+
+The cold spikes are lazy JIT compilation of large functions, not the scramble
+work: `roux`, `3gen_L` and `dmdso` collapse to ~1 ms once compiled. `mgmso`
+is genuinely slow even warm. The default 3×3 path is fine (98 ms cold), but
+selecting Roux for the first time in a session shows a 17-second freeze. That
+is the reason this is a size-first option, not a drop-in replacement.
+
+### JScript 9 / JScript 5.8: the language level is the wall
+
+Both engines activate through `IActiveScriptParse64` and evaluate simple
+expressions. Their feature check is:
+
+```
+undefined | undefined | undefined | undefined
+JSON      Array.isArray  Object.keys  globalThis
+```
+
+`SCRIPTLANGUAGEVERSION_5_8` (0, 1, 2 are the only values the Windows SDK enum
+defines), setting it before `InitNew`, and `GetDocVersionString` `"11.0"` all
+leave the set unchanged. The bundle then fails at **line 15, column ~325**,
+on `f.delete(m)`:
+
+```
+bundle FAILED after 4ms: ... HRESULT:0x80020101
+Script error: Identifier expected (line 14, column 325)
+```
+
+`delete` as a property name is legal ES5 and illegal ES3, which is exactly
+the boundary. The bundle also uses `JSON`, `Object.create`,
+`Object.defineProperty`, typed arrays and `Array.isArray`; there is no useful
+ES3 fallback. These engines are out.
+
+### WebView2: the right engine, the wrong shape
+
+The runtime is installed (158.0.4370.45) and its engine is Edge's Chromium.
+Running the bundle in the installed Edge in headless mode gives the same
+byte-identical dump in 10.1–10.5 s, so the engine itself passes.
+
+WebView2 is not an in-process script engine, though. `WebView2Loader.dll` is
+part of the SDK, not the runtime; the controller needs a parent HWND and a
+message pump; `ExecuteScript` is asynchronous and runs in a separate browser
+process. The app's `ScrambleEngine` is a synchronous call on one worker thread
+(rule 4), so adopting WebView2 would mean a second architecture, not a third
+backend. It would also keep an external runtime dependency: preinstalled on
+Windows 11, not guaranteed on Windows 10, and blockable by management. It
+would only make sense if the UI itself became a web view, which it is not.
+
+### Size, and what a Chakra build would look like
+
+V8 is the whole reason the Windows executable is 43.97 MB; the Chakra probe is
+0.19 MB and needs no DLL. The Linux JSC build is 2.76 MB release (1.98 MB
+stripped), so a Chakra Windows executable should land in the low single-digit
+MB plus GTK's own DLLs, and the 64.1 MB portable zip loses the V8 payload.
+The single-file bootstrap is mostly that zip, so it shrinks by the same
+amount.
+
+The integration is small and already proven: load `chakra.dll`, create a
+runtime and context on the scramble worker thread, `JsRunScript` the shim and
+the bundle once, then `JsRunScript` the request expression per scramble and
+read the string result. Exceptions come back through
+`JsGetAndClearException`; the context is not `Send`/`Sync`, exactly like JSC.
+Keep it behind a `chakra-engine` feature so V8 remains the default.
+
+**Verdict: ship both.** V8 stays the default Windows build; Chakra ships beside
+it as the `-lite` artifact. Chakra is the only in-box engine that runs the
+bundle and is byte-identical, but the cold JIT spikes (Roux 16.9 s, `mgmso`
+7.7 s) and the warm 2.6× penalty over Node make it a *size-first* build, not a
+free replacement. JScript 9/5.8 are out on language level, and WebView2 is out
+on hosting shape. Chakra is also deprecated and only kept for EdgeHTML/MSHTML
+compatibility, so the default build must stay V8: the lite files are a choice,
+not the only download.
+
+### The shipped lite build
+
+`src/scramble/chakra.rs` is the backend, selected with `--features
+chakra-engine` (mutually exclusive with `v8-engine`) and built by the second
+leg of the `windows` CI job. Measured on the same VM:
+
+| | V8 build | Chakra lite build |
+|---|---|---|
+| `puzzle-timer.exe` | 43 968 000 B | **1 916 928 B** |
+| portable zip | 64 103 338 B | **48 441 181 B** |
+| one-file `.exe` | 64 705 536 B | **49 043 968 B** |
+| 206-type sweep, seed 42 | `7750f9e8…` | **`7750f9e8…`** |
+| first run of the one-file stub | 9 426 ms | 5 804 ms |
+| later runs | 137 ms | 141 ms |
+
+The sweep and `cargo test` both pass with the feature on; the zip keeps all 67
+DLLs and the icon, locale and loader fixes from the V8 packaging.
+
+Warm-up is what makes the lite build usable: at context creation the engine
+generates one scramble of each cheap, common type (`333`, `222so`, `333oh`,
+`333fm`, `333ni`, `pyrso`, `skbso`, `sqrs`, `clkwca`, `mgmp`, `minx2g`) with a
+throwaway seed, then seeds the session's stream. That costs about a third of a
+second and removes the first-use cliff for the types a session starts with.
+The expensive types are deliberately not warmed: `444wca` would add 2.8 s to
+every launch and `roux` 16.9 s. Because the throwaway seed is applied before
+the real one, the seeded stream is unchanged — the sweep above is the proof.
+
+One caveat belongs to JsRT rather than to the app: two contexts in one process
+do not replay each other's stream. The app creates one engine per process
+(rule 4), which is the configuration the sweep checks, so this only matters to
+a host that wants several engines at once.
+
+### Reproducing
+
+From `tools/rust-embed` on Windows:
+
+```
+cargo run --release -p probe-chakra              # one cold pass
+cargo run --release -p probe-chakra -- 2         # cold + warm, counts on stderr
+powershell -ExecutionPolicy Bypass -File probe-active-script.ps1 -Out dump.txt
+powershell -ExecutionPolicy Bypass -File probe-active-script.ps1 `
+    -Clsid '{F414C260-6AC0-11CF-B6D1-00AA00BBBB58}' -Out jscript58.txt
+powershell -ExecutionPolicy Bypass -File probe-webview2-engine.ps1 -Out edge.txt
+```
+
+Compare the `===DUMP===` block with `node node-reference.cjs` on a machine
+that has Node; all three probes emit LF endings and the same catalogue order.

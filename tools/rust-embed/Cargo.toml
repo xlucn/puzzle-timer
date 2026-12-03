@@ -18,6 +18,7 @@ members = [
     "probe-v8",
     "probe-jsc",
     "probe-libnode",
+    "probe-chakra",
 ]
 
 # Probe-only workspace: nothing here ships with the app.

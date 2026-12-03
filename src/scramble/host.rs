@@ -1,9 +1,16 @@
 //! Shared host shim and payload for the embedded JavaScript engines.
 
+// `chakra-engine` is a Windows-only backend; on other targets its stub cannot
+// load the DLL, so the shim and the bundle stay unused there.
+#![allow(dead_code)]
+
 /// Node-like globals and the csTimer language strings missing from the bundle.
+///
+/// `globalThis` is ES2020; Chakra and JScript do not have it, so the global
+/// object is reached through sloppy-mode `this` there.
 pub(super) const SHIM: &str = r#"
 (function(){
-  var g = globalThis;
+  var g = (typeof globalThis !== 'undefined') ? globalThis : this;
   g.global = g;
   g.process = {};
   g.require = function(){ return {}; };

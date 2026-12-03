@@ -1606,6 +1606,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "probe-chakra"
+version = "0.0.0"
+dependencies = [
+ "probe-common",
+]
+
+[[package]]
 name = "probe-common"
 version = "0.0.0"
 dependencies = [
