@@ -35,6 +35,75 @@ fn group_index(groups: &[ScrambleGroup], id: &str) -> Option<usize> {
         .position(|group| group.choices.iter().any(|choice| choice.id == id))
 }
 
+/// Keep `row` inside the type list's viewport.
+///
+/// The list's margins are part of the scrolled content — the adjustment's
+/// `upper` counts them — while a row's bounds are relative to the list's border
+/// box, so the top margin is added back. Nothing moves when the row is already
+/// fully visible; otherwise it is revealed with as little scrolling as
+/// possible. Returns false while the list has no usable allocation, so the
+/// caller can wait for the next frame.
+fn reveal_row(scroller: &gtk::ScrolledWindow, list: &gtk::ListBox, row: &gtk::ListBoxRow) -> bool {
+    let adjustment = scroller.vadjustment();
+    let page = adjustment.page_size();
+    if page <= 0.0 {
+        return false;
+    }
+    let Some(bounds) = row.compute_bounds(list) else {
+        return false;
+    };
+    let top = f64::from(list.margin_top()) + f64::from(bounds.y());
+    let bottom = top + f64::from(bounds.height());
+    let value = adjustment.value();
+    let target = if bottom > value + page {
+        bottom - page
+    } else if top < value {
+        top
+    } else {
+        // The row is already on screen; opening the picker must not jump.
+        return true;
+    };
+    let lower = adjustment.lower();
+    let upper = (adjustment.upper() - page).max(lower);
+    adjustment.set_value(target.clamp(lower, upper));
+    true
+}
+
+/// Reveal `row` once it has an allocation.
+///
+/// A row is measured after the frame that maps it, and on a narrow window the
+/// type page is not mapped until a category is activated, so a row waits for
+/// its `map` and then for the first frame that gives it a height. A row that
+/// is already mapped arms the next frame immediately.
+fn reveal_when_laid_out(
+    scroller: &gtk::ScrolledWindow,
+    list: &gtk::ListBox,
+    row: &gtk::ListBoxRow,
+) {
+    fn arm(scroller: &gtk::ScrolledWindow, list: &gtk::ListBox, row: &gtk::ListBoxRow) {
+        let scroller = scroller.clone();
+        let list = list.clone();
+        row.add_tick_callback(move |row, _| {
+            if row.height() == 0 || !reveal_row(&scroller, &list, row) {
+                return glib::ControlFlow::Continue;
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
+    if row.is_mapped() {
+        arm(scroller, list, row);
+    }
+    let scroller = scroller.clone();
+    let list = list.clone();
+    let weak = row.downgrade();
+    row.connect_map(move |_| {
+        if let Some(row) = weak.upgrade() {
+            arm(&scroller, &list, &row);
+        }
+    });
+}
+
 /// Open the picker on `parent`, showing `current`'s category; `on_pick`
 /// receives the chosen type id. Picking the type already in force announces
 /// nothing, exactly like the session switch that may have set it.
@@ -160,6 +229,7 @@ pub fn open(parent: &impl IsA<gtk::Widget>, current: &str, on_pick: impl Fn(&str
         let current_id = Rc::clone(&current_id);
         let type_list = type_list.clone();
         let type_page = type_page.clone();
+        let type_scroller = type_scroller.clone();
         Rc::new(move || {
             // Advance from the top on every removal: removing the same wrapper
             // twice warns "non-child" and would never terminate.
@@ -207,9 +277,14 @@ pub fn open(parent: &impl IsA<gtk::Widget>, current: &str, on_pick: impl Fn(&str
                 }
             }
             // The live type is preselected; a category without it falls back to
-            // the first row, so the list never opens unselected.
+            // the first row, so the list never opens unselected. Reveal that row
+            // once the page has been laid out, so opening a picker whose type is
+            // far down the category does not start at the top.
             match live.or(first) {
-                Some(row) => type_list.select_row(Some(&row)),
+                Some(row) => {
+                    type_list.select_row(Some(&row));
+                    reveal_when_laid_out(&type_scroller, &type_list, &row);
+                }
                 None => type_list.unselect_all(),
             }
         })

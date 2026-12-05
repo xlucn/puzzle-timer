@@ -15,6 +15,7 @@ Github Actions publishes a nightly build for Linux and Windows.
 - Meson build system.
 - Flatpak manifest files.
 - Click to expand long scramble texts.
+- The current scramble type will be visible upon type chooser opens.
 
 ### Fixed
 
