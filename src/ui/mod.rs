@@ -23,6 +23,7 @@
 
 mod charts;
 mod data_flow;
+mod diagram_slot;
 mod font_size;
 mod layout;
 mod notices;

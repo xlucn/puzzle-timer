@@ -21,6 +21,7 @@ Github Actions publishes a nightly build for Linux and Windows.
 - Keep touch screen support when mouse control is disabled.
 - The app icon now shows correctly.
 - Cancel button in the inspection now works properly.
+- The scramble diagram could exceed the visible area.
 
 ### Changed
 

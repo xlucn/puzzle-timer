@@ -19,6 +19,7 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 use libadwaita as adw;
 
+use super::diagram_slot::DiagramSlot;
 use super::font_size::FontSize;
 use crate::core::i18n::{MessageKey, Param, t, t0};
 use crate::core::layout::{SCRAMBLE_PANEL_MARGIN_BOTTOM_PX, SCRAMBLE_PANEL_MARGIN_TOP_PX};
@@ -213,7 +214,7 @@ pub struct ScramblePanel {
     warm_error: gtk::Label,
     status_row: gtk::Box,
     picture: gtk::Picture,
-    diagram_spacer: gtk::Box,
+    diagram_slot: DiagramSlot,
     font: FontSize,
 
     last_text: RefCell<Option<String>>,
@@ -321,9 +322,9 @@ impl ScramblePanel {
             .valign(gtk::Align::End)
             .build();
 
-        let diagram_spacer = gtk::Box::builder().can_target(false).build();
+        let diagram_slot = DiagramSlot::new();
         let diagram_box = gtk::Overlay::builder()
-            .child(&diagram_spacer)
+            .child(&diagram_slot)
             .halign(gtk::Align::End)
             .valign(gtk::Align::End)
             .margin_end(16)
@@ -389,7 +390,7 @@ impl ScramblePanel {
                 warm_error,
                 status_row,
                 picture,
-                diagram_spacer,
+                diagram_slot,
                 font: FontSize::new(".scramble-text"),
                 last_text: RefCell::new(None),
                 current_svg: RefCell::new(None),
@@ -583,8 +584,9 @@ impl ScramblePanel {
         ));
     }
 
-    /// The diagram box's cap for this window. Only the box's size request
-    /// moves: the paintable keeps the SVG's own size.
+    /// The diagram box's cap for this window. Only the slot's preferred size
+    /// moves: the paintable keeps the SVG's own size, and a tight window may
+    /// give the slot less so the picture shrinks instead of widening the app.
     pub fn set_diagram_max(&self, width: f64, height: f64) {
         if (width - self.diagram_max_width.get()).abs() < f64::EPSILON
             && (height - self.diagram_max_height.get()).abs() < f64::EPSILON
@@ -605,8 +607,10 @@ impl ScramblePanel {
         self.spinner.set_visible(on);
     }
 
-    /// The spacer is the box's only size request; trimming it to the picture's
-    /// own aspect keeps a 4:3 diagram from reserving a 2:1 column.
+    /// The slot is the box's only preferred size; trimming it to the picture's
+    /// own aspect keeps a 4:3 diagram from reserving a 2:1 column. The slot's
+    /// minimum stays zero, so a tight window shrinks the picture rather than
+    /// raising the window's minimum.
     fn apply_diagram_size(&self) {
         let max_width = self.diagram_max_width.get();
         let max_height = self.diagram_max_height.get();
@@ -616,10 +620,8 @@ impl ScramblePanel {
         } else {
             max_width
         };
-        self.diagram_spacer.set_size_request(
-            width.max(0.0).round() as i32,
-            max_height.max(0.0).round() as i32,
-        );
+        self.diagram_slot
+            .set_preferred_size(width.max(0.0), max_height.max(0.0));
     }
 
     fn update_diagram_visibility(&self) {
