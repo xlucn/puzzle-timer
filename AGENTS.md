@@ -286,6 +286,8 @@ src/
 Bluetooth smart cubes, virtual cube, solvers, installers, and packaging beyond
 **M16** (AUR), **M17** (Flatpak) and the CI-only Windows x86_64 zip. Stackmat
 is a long-term goal (PLAN.md), not current work. **M19 (Vala)** is a comparison
-the user asked for after Rust ships — don't start it early. Deb and AppStream
+the user asked for after Rust ships; since 2026-12-06 it is a full-parity
+comparison on a branch only — `main` stays Rust, and adopting Vala is a
+separate later call. Deb and AppStream
 metadata remain closed; Flathub submission is M17's second half, after the
 local build works.

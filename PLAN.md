@@ -141,7 +141,7 @@ packaging the temporary Node runtime was only ever a stopgap.
 | `gtk4-rs` + `libadwaita-rs` + JSC | **Chosen for the port (M18, 2026-11-10).** Native Rust; the installed `gtk4` 0.11.5 binds GTK 4.24 and `libadwaita` 0.9.2 binds libadwaita 1.9 APIs (the 1.10-only accessors are unused). JSC 2.54 embeds `cstimer_module` with no Node runtime and a small binary. |
 | `node-gtk` + libadwaita | **Legacy.** Chosen for v0.3.0 and frozen there on branch `legacy`; the temporary stage M18 replaces. Active (last push 2026-07), Adwaita first-class, TypeScript scaffold, CSS hot-reload, prebuilds for Node 22/24/26. |
 | `cstimer_module` npm | **Chosen, still.** Official (author `cs0x7f`), v0.1.5 released 2026-02, pure JS, GPL-3.0, 206 scramble types + SVG images. M18 vendors the same bundle and embeds it in JSC instead of installing the npm package. |
-| Vala + JSC | **M19 candidate.** A second, later port with the installed vapi; see [RUST-PORT.md](./RUST-PORT.md) §10. |
+| Vala + JSC | **M19 comparison (full parity, branch only).** A second, later port with the installed vapi, measured against Rust; `main` stays Rust after it. See [RUST-PORT.md](./RUST-PORT.md) §10. |
 | GJS (GNOME's JS runtime) | **Rejected**, despite better long-term maintainability (GNOME-backed, no ABI churn). See evidence in §5. |
 | Electron / WebView wrapper | Rejected — user wants native GTK only, no web stack. |
 | Python + PyGObject / Rust | Rejected — awkward fit for the JS scramble module. **Revisited 2026-10-08:** embedding the module in a Rust JS engine works and is byte-identical across 206 types, so Rust is no longer ruled out on *this* ground — see [RUST-PORT.md](./RUST-PORT.md). Python alone stays rejected (measured ~190× slower). **Rust chosen 2026-11-10.** |
@@ -587,9 +587,10 @@ Each milestone ends with a runnable app.
 Blocks are in **execution order, not numeric order**. Milestone numbers are
 stable identifiers from here on — they are about to appear in tag messages
 and changelog entries, so renumbering (done twice already) is no longer free.
-The queue is **M12, M16 and M17**; M13 landed on 2026-10-22
+The queue is **M17 (Flathub) → M19 (Vala)**; M13 landed on 2026-10-22
 as `v0.1.0`, M14 on 2026-10-23, M7 on 2026-10-28, **M15 on 2026-10-31**,
-**M8, M9 and M10 on 2026-11-06** and **M11 on 2026-11-08**, and the landed
+**M8, M9 and M10 on 2026-11-06**, **M11 on 2026-11-08**, **M16 on
+2026-11-16** and **M18 on 2026-11-14** (tagged `v0.4.0`), and the landed
 M0–M6 log closes the section. A number never moves: only the queue does.
 
 | # | Deliverable | Done when |
@@ -610,8 +611,10 @@ M0–M6 log closes the section. A number never moves: only the queue does.
 | **M13** | Release readiness: version from `package.json`, CHANGELOG, `Adw.AboutDialog` with the right licence and credits, AI-assistance disclosure, user-first README, icon, public name | `git tag v0.x.y` on a repo a stranger can clone and run |
 | **M14** | Touch input: `Gtk.GestureClick` on the main content view (same `keyDown`/`keyUp` calls as Space), inspection's missing cancel button, and a re-measure of the 360×360 overlap | A solve starts with a finger, and the floor layout is confirmed clear — or fixed |
 | **M15** | Phone runtime evaluation: arm64 Node, node-gtk native binding, audio, input — a verdict, not a port | A written result: a scoped packaging milestone, or "not viable" — **landed 2026-10-31: viable; M17 attached** |
-| **M16** | AUR package: `puzzle-timer-git` PKGBUILD tracking `main`, system JavaScriptCore, Meson install of binary, entry, icons and catalogs | `makepkg -si` installs it and `/usr/bin/puzzle-timer` launches from outside the source tree — **landed 2026-11-16; pushing to the AUR is the user's step** |
-| **M17** | Flatpak: `org.gnome.Platform//51` (system GTK, libadwaita and JSC), Meson build, local user install first; Flathub later with AppStream metainfo and vendored crates | `flatpak run io.github.xlucn.PuzzleTimer` launches with the app icon, 中文 and a recorded solve that survives a restart |
+| **M16** | AUR package: `puzzle-timer-git` PKGBUILD tracking `main`, system JavaScriptCore, Meson install of binary, entry, icons and catalogs | `makepkg -si` installs it and `/usr/bin/puzzle-timer` launches from outside the source tree — **landed 2026-11-16; published to the AUR 2026-11-18** |
+| **M17** | Flatpak: `org.gnome.Platform//51` (system GTK, libadwaita and JSC), Meson build, local user install first; Flathub later with AppStream metainfo and vendored crates | `flatpak run io.github.xlucn.PuzzleTimer` launches with the app icon, 中文 and a recorded solve that survives a restart — **local build and CI landed 2026-11-20; the Flathub half and the user checkpoint are open** |
+| **M18** | Rust port of the v0.3.0 app, same UI, features, data paths and catalogs | `v0.4.0` tagged with the parity audit closed — **landed 2026-11-14; closed 2026-11-18** |
+| **M19** | Vala port to full feature and UI parity, built on a branch against the same data directory **for comparison only** | The parity gate in the M19 block passes and the comparison is recorded; `main` stays Rust — **open; full-parity comparison since 2026-12-05** |
 
 **Post-MVP backlog:** stackmat (§1), then packaging beyond M16/M17 (deb).
 
@@ -1903,14 +1906,133 @@ less friction and stays maintainable.
 one statistics page + preferences, reading the same data directory. That is
 enough to measure the hard parts (models/factories, breakpoints, dialogs,
 signals, threads) without maintaining two full apps for months.
+*(Superseded by the full-parity comparison plan below.)*
 
 **Measure and record:** non-test LOC, build time and dependencies, binary and
 package size, startup and scramble latency, test ergonomics, and how much of
-the code is GObject boilerplate. Then decide: keep Rust, adopt Vala, or keep
-Vala only as a reference. If Vala wins, it reopens M16/M17 and M18's cutover
-version rather than shipping both.
+the code is GObject boilerplate. The verdict is a comparison, not a cutover:
+`main` stays Rust after the port, and any adoption is a separate later user
+call that would reopen M16/M17 and M18's cutover version rather than shipping
+both.
 
 **Evidence to re-run first:** `tools/rust-embed/probe-vala/run.sh`.
+
+### M19 — full-parity comparison plan (user call, 2026-12-05; role fixed 2026-12-06)
+
+The block above described a **slice** for comparison. On 2026-12-05 the user
+asked for a **full Vala port to feature and UI parity**, and on 2026-12-06
+fixed its role: it is **only a comparison with Rust, for now**. `main` stays
+Rust before, during and after the port; the Vala tree is a measurement
+branch, not a release candidate, and nothing is adopted on the strength of
+the comparison alone. A later user call may reopen adoption; until then the
+Rust app keeps releasing and the Vala tree is not packaged for users.
+Maintaining two full apps in parallel stays off the table.
+
+**Parity gate (all required before the comparison is called parity):**
+
+- the 206-type sweep through the port's own worker: `OK=206`, 177 images,
+  seed parity `7750f9e8e1eaf18540c43a8ec7f6d574`;
+- a real session tree opens, records and quits byte-identical, including the
+  250 ms debounce, atomic rename and `*.corrupt-<ms>` quarantine;
+- 215 msgids × English/Chinese catalogs complete, placeholders intact, no
+  bare user-visible literal;
+- every feature in §1 and the M0–M18 blocks: sessions and manager, solve
+  list/undo, penalties and inspection/audio, statistics (summary, charts,
+  heat map), type picker and options, preferences, shortcuts, About,
+  import/export, CSS/theme;
+- every adaptive decision matches: 540/800 bands, continuous sizes, diagram
+  rows/columns/none, type picker 540, statistics 450, 360×294 floor;
+- a live checkpoint at 360, 540, 801 and the default 900, plus keyboard and
+  touch input;
+- packaging: AUR and Flatpak build from the Vala tree as size and build
+  measurements, not a release commitment; Windows is decided separately
+  below.
+
+**Port surface on current `main` (non-test lines).**
+
+| Area | Lines | Vala home | Notes |
+|---|---:|---|---|
+| `core/` | 6,158 | `src/core/` | pure Vala, no GTK; 18 modules including the 206-type catalogue |
+| `ui/` | 6,586 | `src/ui/` | 22 files; GObject subclasses, `Gtk.ColumnView` factories, breakpoints, dialogs |
+| `platform/` | 1,184 | `src/platform/` | store, date, audio, meta, random, transfer, i18n |
+| `scramble/` | 1,041 | `src/scramble/` | `ScrambleEngine` interface, JSC host and worker |
+| `locales/` | 314 | `src/locales/` | the 215 msgids; the `.po` catalogs stay |
+| app/tools | ~310 | `src/` | bootstrap, sweep, catalog extractor; Windows launcher is Rust-only glue |
+
+**Stages (each ends with something runnable).**
+
+1. **V0 — toolchain proof.** One Meson/valac binary that opens an
+   `Adw.ApplicationWindow`, creates a `JSC.Context` on a `GLib.Thread`, and
+   round-trips `getScramble` through a `GLib.AsyncQueue` + `Idle.add`. Run the
+   fixed `probe-vala/run.sh` (now pointed at `vendor/cstimer_module.js`).
+   Decide the version source (V0 is blocked on it; see below).
+2. **V1 — core.** Port in the existing dependency order (`time`, `timer`,
+   `stats`, `charts`, `records`, `activity`, `session`, `session_library`,
+   `cs_timer_format`, `session_import`, `scramble_types`, `scramble_feed`,
+   `layout`, `i18n`, `preferences`), carrying the tests into `GLib.Test`.
+3. **V2 — platform and store.** Json-GLib parse/generate with a **custom
+   number writer** so integers and key order match the Rust files; atomic
+   writes, quarantine, debounce; CSPRNG via a small `CCode` `getrandom(2)`
+   binding (Linux) and a Windows fallback; date, audio, metadata, gettext
+   (`GLib.dgettext`) and the `.mo` install path.
+4. **V3 — engine.** JSC worker and the three-call host API; the sweep binary
+   and the parity hash.
+5. **V4 — UI shell.** Window, bands, header/sidebar, timer, scramble panel
+   and diagram, continuous-size plumbing from `Gdk.Surface` layout and the
+   after-paint pass.
+6. **V5 — UI features.** `ColumnView` list and factories, editors, session
+   manager with drag reorder, statistics tabs/charts/heat map, preferences,
+   shortcuts, About, import/export dialogs.
+7. **V6 — parity and packaging.** The gate above, the data round-trip, live
+   checkpoints, i18n completeness, AUR/Flatpak builds as measurements, and the
+   measured comparison the original M19 asked for (LOC, build/deps, binary
+   size, startup and scramble latency, test ergonomics, boilerplate).
+8. **V7 — verdict.** Record the comparison: Rust remains `main` in every
+   case and the Vala tree stays a measured reference. Adopting Vala is a
+   later user call that reopens M16/M17 and the next version, not an outcome
+   of this milestone.
+
+**Open decisions, needed before V0.**
+
+- **Windows.** Vala loses the current Windows story: there is no usable V8
+  binding, JavaScriptCoreGTK is not available there, and the Rust app ships
+  V8 and the Chakra lite build. For this comparison the default is (a): the
+  Vala tree is Linux-only and the Rust Windows builds are untouched; binding
+  Chakra JsRT from Vala (COM through `CCode`) or dropping the Windows zip are
+  adoption-time questions, not comparison work.
+- **Version, one place.** Invariant 8 puts the version in `Cargo.toml`; the
+  Vala comparison tree has no Cargo, so it takes the version from
+  `meson.build` (or a generated `version.vala`). AGENTS.md, `meta`, CI
+  stamping and the changelog rule stay Rust-side unless adoption is later
+  chosen.
+- **Tests.** `cargo test` becomes `meson test` + `GLib.Test`. The port keeps
+  the 335 tests it can and replaces the four Rust integration tests
+  (`desktop_entry`, `flatpak_manifest`, `i18n_catalogs`, `metainfo`) with
+  Meson or small script tests. Test ergonomics is one of the comparison's
+  measured columns, not a free assumption.
+- **Vapi split.** `javascriptcoregtk-6.0.vapi` is in
+  `/usr/share/vala-0.56/vapi` and `libadwaita-1.vapi` in
+  `/usr/share/vala/vapi`; valac finds both here, but `org.gnome.Sdk//51`
+  must be checked before the Flatpak stage.
+- **Two apps.** The branch is a comparison, not a fork: no feature or fix
+  lands only on the Vala side while Rust is `main`.
+
+**Already measured (2026-12-05).**
+
+- `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
+  identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
+  evaluates in ~17 ms.
+- valac 0.56.19 compiles and links one file against `gtk4`,
+  `libadwaita-1` and `javascriptcoregtk-6.0`; the installed GTK is 4.24.2 and
+  libadwaita 1.10.0, both covered by the local vapis.
+- The only stale piece was the probe path: it pointed at
+  `node_modules/cstimer_module/...`, which does not exist on `main`; it now
+  uses `vendor/cstimer_module.js`.
+
+**What still favours Rust.** The 335-test suite and its headless `core/`
+split, the borrow checker over callback-heavy UI and session code, the
+measured V8/Chakra Windows builds, and an already-frozen data format. Vala
+has to beat those on UI friction and package size, not only on the module.
 
 ### After M18 — ideas held for the port's exit
 
@@ -2567,12 +2689,14 @@ Evidence:
   global) and the fast 4x4 switch, the UI reads English or Chinese through
   gettext catalogs, a csTimer file imports into sessions and exports back
   out, and Statistics has Summary and Charts tabs. **The queue is
-  M17 (Flatpak) → M19 (Vala comparison).** M13 is out of the queue: it landed
+  M17 (Flatpak's Flathub half) → M19 (a full-parity Vala comparison on a
+  branch; `main` stays Rust, 2026-12-06).** M13 is out of the queue: it landed
   2026-10-22 as `v0.1.0`;
   M14 (touch input) joined it on 2026-10-23, M7 (size preferences) on
   2026-10-28, and M15 (phone verdict) on 2026-10-31.
   Numbers are stable identifiers, not queue positions (§6). Nothing was
-  dropped: M16 and M17 remain scheduled, now against the Rust app.
+  dropped: M16 landed on 2026-11-16, and M17's local build and CI are green
+  while its Flathub half stays open.
   Three decisions settle most of
   the "how": sizes **scale** `layoutFor()` instead of replacing its tiers
   (decision 14), i18n comes before every *string-heavy* feature so M10's and

@@ -17,7 +17,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 REPO="$(cd ../../.. && pwd)"
-BUNDLE="$REPO/node_modules/cstimer_module/cstimer_module.js"
+BUNDLE="$REPO/vendor/cstimer_module.js"
 TYPES="../types.json"                       # checked in; mirrors src/core/scramble_types.rs
 EXPECTED_MD5=7750f9e8e1eaf18540c43a8ec7f6d574
 OUT="$(mktemp -d)"
