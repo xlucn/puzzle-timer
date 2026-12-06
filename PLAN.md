@@ -1928,6 +1928,14 @@ the comparison alone. A later user call may reopen adoption; until then the
 Rust app keeps releasing and the Vala tree is not packaged for users.
 Maintaining two full apps in parallel stays off the table.
 
+**Branch and layout.** The work lives on branch `vala`, in a `vala/` subtree
+with its own Meson project; the Rust tree is untouched there and stays
+buildable, so both can be measured side by side and `main` merges into the
+branch normally. Build with
+`meson setup vala/builddir vala && meson compile -C vala/builddir`; test with
+`meson test -C vala/builddir`. The app id carries a `.Vala` suffix so both
+apps can run at once.
+
 **Parity gate (all required before the comparison is called parity):**
 
 - the 206-type sweep through the port's own worker: `OK=206`, 177 images,
@@ -1952,12 +1960,12 @@ Maintaining two full apps in parallel stays off the table.
 
 | Area | Lines | Vala home | Notes |
 |---|---:|---|---|
-| `core/` | 6,158 | `src/core/` | pure Vala, no GTK; 18 modules including the 206-type catalogue |
-| `ui/` | 6,586 | `src/ui/` | 22 files; GObject subclasses, `Gtk.ColumnView` factories, breakpoints, dialogs |
-| `platform/` | 1,184 | `src/platform/` | store, date, audio, meta, random, transfer, i18n |
-| `scramble/` | 1,041 | `src/scramble/` | `ScrambleEngine` interface, JSC host and worker |
-| `locales/` | 314 | `src/locales/` | the 215 msgids; the `.po` catalogs stay |
-| app/tools | ~310 | `src/` | bootstrap, sweep, catalog extractor; Windows launcher is Rust-only glue |
+| `core/` | 6,158 | `vala/src/core/` | pure Vala, no GTK; 18 modules including the 206-type catalogue |
+| `ui/` | 6,586 | `vala/src/ui/` | 22 files; GObject subclasses, `Gtk.ColumnView` factories, breakpoints, dialogs |
+| `platform/` | 1,184 | `vala/src/platform/` | store, date, audio, meta, random, transfer, i18n |
+| `scramble/` | 1,041 | `vala/src/scramble/` | `ScrambleEngine` interface, JSC host and worker |
+| `locales/` | 314 | `vala/src/locales/` | the 215 msgids; the `.po` catalogs stay |
+| app/tools | ~310 | `vala/src/` | bootstrap, sweep, catalog extractor; Windows launcher is Rust-only glue |
 
 **Stages (each ends with something runnable).**
 
@@ -1966,6 +1974,8 @@ Maintaining two full apps in parallel stays off the table.
    round-trips `getScramble` through a `GLib.AsyncQueue` + `Idle.add`. Run the
    fixed `probe-vala/run.sh` (now pointed at `vendor/cstimer_module.js`).
    Decide the version source (V0 is blocked on it; see below).
+   **Landed 2026-12-06** — `vala/`, one binary, `--check` headless proof and a
+   `meson test` entry; version from `vala/meson.build`.
 2. **V1 — core.** Port in the existing dependency order (`time`, `timer`,
    `stats`, `charts`, `records`, `activity`, `session`, `session_library`,
    `cs_timer_format`, `session_import`, `scramble_types`, `scramble_feed`,
@@ -1992,7 +2002,7 @@ Maintaining two full apps in parallel stays off the table.
    later user call that reopens M16/M17 and the next version, not an outcome
    of this milestone.
 
-**Open decisions, needed before V0.**
+**Decisions and open questions.**
 
 - **Windows.** Vala loses the current Windows story: there is no usable V8
   binding, JavaScriptCoreGTK is not available there, and the Rust app ships
@@ -2000,16 +2010,20 @@ Maintaining two full apps in parallel stays off the table.
   Vala tree is Linux-only and the Rust Windows builds are untouched; binding
   Chakra JsRT from Vala (COM through `CCode`) or dropping the Windows zip are
   adoption-time questions, not comparison work.
-- **Version, one place.** Invariant 8 puts the version in `Cargo.toml`; the
-  Vala comparison tree has no Cargo, so it takes the version from
-  `meson.build` (or a generated `version.vala`). AGENTS.md, `meta`, CI
-  stamping and the changelog rule stay Rust-side unless adoption is later
-  chosen.
-- **Tests.** `cargo test` becomes `meson test` + `GLib.Test`. The port keeps
-  the 335 tests it can and replaces the four Rust integration tests
-  (`desktop_entry`, `flatpak_manifest`, `i18n_catalogs`, `metainfo`) with
-  Meson or small script tests. Test ergonomics is one of the comparison's
-  measured columns, not a free assumption.
+- **Version, one place — decided at V0.** The comparison tree takes its
+  version from `vala/meson.build`, generated into `version.vala`; Rust keeps
+  `Cargo.toml` and `env!("CARGO_PKG_VERSION")`. AGENTS.md, `meta`, CI stamping
+  and the changelog rule stay Rust-side unless adoption is later chosen.
+- **Tests — shape decided at V0.** `cargo test` becomes `meson test` +
+  `GLib.Test`. V0 ships one headless `--check` test; the port keeps the 335
+  tests it can and replaces the four Rust integration tests (`desktop_entry`,
+  `flatpak_manifest`, `i18n_catalogs`, `metainfo`) with Meson or small script
+  tests. Test ergonomics is one of the comparison's measured columns, not a
+  free assumption.
+- **Shim duplication.** `vala/resources/shim.js` is a third copy of the host
+  shim (`src/scramble/host.rs` and `tools/rust-embed/shim.js` are the others).
+  The three must move together; unifying them is a `main`-branch change worth
+  making when the port stops being a probe.
 - **Vapi split.** `javascriptcoregtk-6.0.vapi` is in
   `/usr/share/vala-0.56/vapi` and `libadwaita-1.vapi` in
   `/usr/share/vala/vapi`; valac finds both here, but `org.gnome.Sdk//51`
@@ -2017,8 +2031,13 @@ Maintaining two full apps in parallel stays off the table.
 - **Two apps.** The branch is a comparison, not a fork: no feature or fix
   lands only on the Vala side while Rust is `main`.
 
-**Already measured (2026-12-05).**
+**Already measured.**
 
+- **V0 (2026-12-06).** `meson setup`/`compile` build one binary from 8 Vala
+  files; `puzzle-timer-vala --check` runs headless in ~0.21 s, two engines
+  seeded `42` return the same 3x3 scramble as the probe's sample, the diagram
+  is 4,469 bytes, and two queued jobs arrive in order. `meson test` passes.
+  The window opens under Xephyr at 720×480 and the scramble readout matches.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.

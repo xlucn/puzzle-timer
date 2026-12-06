@@ -1,0 +1,2 @@
+// Generated from meson.build; do not edit.
+public const string VERSION = "@VERSION@";

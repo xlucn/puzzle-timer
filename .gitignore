@@ -4,6 +4,9 @@
 # Meson build directory
 /builddir/
 
+# Vala comparison tree (M19, branch `vala`)
+/vala/builddir/
+
 # Leftovers from the v0.3.0 node-gtk tree (see branch `legacy`)
 /node_modules/
 /dist/

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Compiled into the binary: the shim and the vendored scramble bundle. -->
+<gresources>
+  <gresource prefix="/io/github/xlucn/PuzzleTimer">
+    <file alias="scramble/shim.js">vala/resources/shim.js</file>
+    <file alias="scramble/cstimer_module.js">vendor/cstimer_module.js</file>
+  </gresource>
+</gresources>
