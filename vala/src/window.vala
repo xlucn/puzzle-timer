@@ -104,6 +104,7 @@ namespace PuzzleTimer {
         private TimerView timer_view;
         private StatsStrip strip;
         private SessionMenu sidebar;
+        private TimesList times;
         private ScramblePanel panel;
 
         private Adw.OverlaySplitView split;
@@ -176,26 +177,18 @@ namespace PuzzleTimer {
                 preferences.hold_threshold_ms, START_KEY, preferences.inspection
             ));
 
-            // ---- sidebar header -------------------------------------------
+            // ---- sidebar --------------------------------------------------
             sidebar = new SessionMenu (app, (id) => switch_session (id));
 
-            var sidebar_body = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
-                hexpand = true,
-                vexpand = true,
-            };
-            var sidebar_header = new Adw.HeaderBar () {
-                show_title = true,
-            };
-            sidebar_header.pack_start (sidebar.new_button);
-            sidebar_header.set_title_widget (sidebar.session_button);
-            sidebar_header.pack_end (sidebar.manager_button);
-            // The sidebar's solve list is V5; the shell keeps its pane and
-            // header so the split view, session switch and drawer behave.
-            var sidebar_view = new Adw.ToolbarView () {
-                css_classes = { "sidebar" },
-            };
-            sidebar_view.add_top_bar (sidebar_header);
-            sidebar_view.set_content (sidebar_body);
+            // The list builds the whole pane, header included: it owns the
+            // selection footer the header's controls sit above.
+            times = new TimesList (
+                sidebar.session_button, sidebar.new_button,
+                sidebar.manager_button,
+                (solves) => delete_solves (solves),
+                (solves) => edit_solves (solves)
+            );
+            var sidebar_view = times.widget;
 
             // ---- content header -------------------------------------------
             header = new Adw.HeaderBar () { show_title = true };
@@ -729,7 +722,112 @@ namespace PuzzleTimer {
         }
 
         private void refresh_solves () {
-            strip.refresh (state.active_session ().solves ());
+            var solves = state.active_session ().solves ();
+            times.rebuild (solves);
+            strip.refresh (solves);
+        }
+
+        /// Remove the selected rows as one batch, and offer the undo that puts
+        /// them back where they were. The toast outlives a session switch, so
+        /// it closes over the removed records, not over the rows they came
+        /// from.
+        private void delete_solves (Solve[] solves) {
+            var session = state.active_session ();
+            RemovedSolve[] removed = {};
+            foreach (var solve in solves) {
+                var gone = session.remove (solve.id);
+                if (gone != null) {
+                    removed += (RemovedSolve) gone;
+                }
+            }
+            if (removed.length == 0) {
+                return;
+            }
+            refresh_solves ();
+
+            var params = new GLib.HashTable<string, Param> (
+                GLib.str_hash, GLib.str_equal
+            );
+            params.insert ("count", Param.number (removed.length));
+            var toast = new Adw.Toast (t (MessageKey.ToastSolvesDeleted, params)) {
+                button_label = t0 (MessageKey.CommonUndo),
+            };
+            toast.button_clicked.connect (() => {
+                toast.dismiss ();
+                restore_solves (removed);
+            });
+            toast_overlay.add_toast (toast);
+        }
+
+        private void restore_solves (RemovedSolve[] removed) {
+            var session = state.active_session ();
+            foreach (var gone in removed) {
+                session.restore (gone);
+            }
+            refresh_solves ();
+        }
+
+        private bool timer_running () {
+            return timer.snapshot (now_ms ()).state == TimerState.RUNNING;
+        }
+
+        private void delete_selected () {
+            if (timer_running ()) {
+                return;
+            }
+            var solves = times.selected_solves ();
+            if (solves.length > 0) {
+                delete_solves (solves);
+            }
+        }
+
+        private void set_selected_penalty (Penalty? penalty) {
+            if (timer_running ()) {
+                return;
+            }
+            var solves = times.selected_solves ();
+            if (solves.length == 0) {
+                return;
+            }
+            var session = state.active_session ();
+            foreach (var solve in solves) {
+                session.set_penalty (solve.id, penalty);
+            }
+            refresh_solves ();
+        }
+
+        /// The selection when exactly one row is on it, else the newest solve:
+        /// the dialog is one record wide, and the newest is the one being read.
+        private void edit_selected () {
+            if (timer_running ()) {
+                return;
+            }
+            var solves = times.selected_solves ();
+            if (solves.length != 1) {
+                solves = {};
+                var all = state.active_session ().solves ();
+                if (all.length > 0) {
+                    solves += all[all.length - 1];
+                }
+            }
+            if (solves.length > 0) {
+                edit_solves (solves);
+            }
+        }
+
+        private void edit_solves (Solve[] solves) {
+            if (solves.length == 0) {
+                return;
+            }
+            var solve = solves[0];
+            var index = state.active_session ().index_of (solve.id);
+            var number = (index ?? 0) + 1;
+            open_solve_editor (this, solve, number, (penalty, comment) => {
+                var session = state.active_session ();
+                session.set_penalty (solve.id, penalty);
+                session.set_comment (solve.id, comment);
+                refresh_solves ();
+            });
         }
 
         // ---- layout ------------------------------------------------------
@@ -988,12 +1086,37 @@ namespace PuzzleTimer {
             });
             app.add_action (quit);
 
+            // ---- solve grading and editing ---------------------------------
+            // One action per grade: the list buttons, the Ctrl+1/2/3
+            // accelerators and the editor's toggles all end in the same call.
+            string[] grade_names = { "solve-ok", "solve-plus2", "solve-dnf" };
+            Penalty?[] grades = { null, Penalty.PLUS2, Penalty.DNF };
+            for (int i = 0; i < grade_names.length; i++) {
+                var grade = grades[i];
+                var action = new GLib.SimpleAction (grade_names[i], null);
+                action.activate.connect (() => set_selected_penalty (grade));
+                app.add_action (action);
+            }
+
+            var solve_edit = new GLib.SimpleAction ("solve-edit", null);
+            solve_edit.activate.connect (() => edit_selected ());
+            app.add_action (solve_edit);
+
+            var solve_delete = new GLib.SimpleAction ("solve-delete", null);
+            solve_delete.activate.connect (() => delete_selected ());
+            app.add_action (solve_delete);
+
             app.set_accels_for_action ("app.fullscreen", { "F11" });
             app.set_accels_for_action ("app.sidebar", { "<Control>b" });
             app.set_accels_for_action ("app.quit", { "<Control>q" });
             app.set_accels_for_action (
                 "app.copy-scramble", { "<Control>c" }
             );
+            app.set_accels_for_action ("app.solve-ok", { "<Control>1" });
+            app.set_accels_for_action ("app.solve-plus2", { "<Control>2" });
+            app.set_accels_for_action ("app.solve-dnf", { "<Control>3" });
+            app.set_accels_for_action ("app.solve-edit", { "<Control>e" });
+            app.set_accels_for_action ("app.solve-delete", { "Delete" });
         }
 
         private void install_keys () {

@@ -20,9 +20,11 @@ sources = files(
   'ui/scramble_options.vala',
   'ui/scramble_panel.vala',
   'ui/sidebar.vala',
+  'ui/solve_editor.vala',
   'ui/state.vala',
   'ui/stats_strip.vala',
   'ui/timer_view.vala',
+  'ui/times_list.vala',
 )
 
 # Pure Vala, no GTK: testable headlessly (invariant 1).
