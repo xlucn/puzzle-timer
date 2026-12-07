@@ -218,11 +218,11 @@ namespace PuzzleTimer.Core {
         }
     }
 
-    /// Serialise preferences for `prefs.json`, whole numbers as integers so
-    /// v0.3.0's `"timerScale": 1` keeps its shape.
-    public string format_preferences (Preferences preferences) {
-        var builder = new Json.Builder ();
-        builder.begin_object ();
+    /// Append the preference fields to an open JSON object, in the order the
+    /// file carries them. The store adds `version` in front; keeping the list
+    /// here means the dialog, the file and the tests share one order.
+    public void build_preferences (Json.Builder builder,
+                                   Preferences preferences) {
         builder.set_member_name ("holdThresholdMs");
         add_preference_number (builder, preferences.hold_threshold_ms);
         builder.set_member_name ("inspection");
@@ -245,6 +245,14 @@ namespace PuzzleTimer.Core {
         add_preference_number (builder, preferences.scramble_scale);
         builder.set_member_name ("diagramScale");
         add_preference_number (builder, preferences.diagram_scale);
+    }
+
+    /// Serialise preferences for `prefs.json`, whole numbers as integers so
+    /// v0.3.0's `"timerScale": 1` keeps its shape.
+    public string format_preferences (Preferences preferences) {
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        build_preferences (builder, preferences);
         builder.end_object ();
         var generator = new Json.Generator ();
         generator.set_root (builder.get_root ());

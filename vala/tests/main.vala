@@ -17,5 +17,12 @@ int main (string[] args) {
     PuzzleTimer.Tests.add_i18n_tests ();
     PuzzleTimer.Tests.add_preferences_tests ();
     PuzzleTimer.Tests.add_timer_tests ();
+    PuzzleTimer.Tests.add_json_document_tests ();
+    PuzzleTimer.Tests.add_random_tests ();
+    PuzzleTimer.Tests.add_transfer_tests ();
+    PuzzleTimer.Tests.add_date_tests ();
+    PuzzleTimer.Tests.add_meta_tests ();
+    PuzzleTimer.Tests.add_audio_tests ();
+    PuzzleTimer.Tests.add_store_tests ();
     return GLib.Test.run ();
 }

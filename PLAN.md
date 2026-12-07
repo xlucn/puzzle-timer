@@ -1980,13 +1980,21 @@ apps can run at once.
    `stats`, `charts`, `records`, `activity`, `session`, `session_library`,
    `cs_timer_format`, `session_import`, `scramble_types`, `scramble_feed`,
    `layout`, `i18n`, `preferences`), carrying the tests into `GLib.Test`.
-   **Landed 2026-12-06 (uncommitted)** — all 16 modules, `json_number` folded
-   into the codec; 272 `ok` cases in `meson test`, no failures.
+   **Landed 2026-12-06** — all 16 modules, `json_number` folded into the
+   codec; 272 `ok` cases in `meson test`, no failures (commit `88b6355`).
 3. **V2 — platform and store.** Json-GLib parse/generate with a **custom
    number writer** so integers and key order match the Rust files; atomic
-   writes, quarantine, debounce; CSPRNG via a small `CCode` `getrandom(2)`
-   binding (Linux) and a Windows fallback; date, audio, metadata, gettext
-   (`GLib.dgettext`) and the `.mo` install path.
+   writes, quarantine, debounce; CSPRNG from `/dev/urandom`; date, audio,
+   metadata, gettext (`GLib.dgettext`) and the `.mo` install path.
+   **Landed 2026-12-07** — store, index and preference documents are written
+   by a serde_json-compatible pretty printer (two-space indent, `"key": value`,
+   shortest-round-trip numbers) and asserted byte-for-byte against the Rust
+   shape; 325 `ok` cases in `meson test`, no failures. The catalogs are the
+   root `po/` symlinked into `vala/po/`, so `i18n.gettext()` compiles them into
+   the build tree and installs `$datadir/puzzle-timer/locale` like Rust.
+   Divergence: no `getrandom(2)` `CCode` binding — `/dev/urandom` through
+   `GLib.FileStream` is enough for the Linux comparison; a Windows fallback
+   stays open.
 4. **V3 — engine.** JSC worker and the three-call host API; the sweep binary
    and the parity hash.
 5. **V4 — UI shell.** Window, bands, header/sidebar, timer, scramble panel
@@ -2046,6 +2054,16 @@ apps can run at once.
   function overloading, `base` is reserved, `array.length = n` does not
   reallocate (silently writes past a zero-size array), `GLib.Array<T>` cannot
   hold value types, and nullable/boxed values become `GLib.Object` wrappers.
+- **V2 (2026-12-07).** 325 `GLib.Test` cases (272 core + 53 platform/store).
+  Json-GLib's generator cannot produce the Rust files (it prints `"key" :
+  value` and 17 significant digits), so `platform/json_document.vala` walks the
+  built tree and formats numbers with the shortest round-tripping `%g`. The
+  exact index, session and preferences documents are asserted, not just parsed
+  back. Vala friction: `out` is a keyword and cannot name a variable; a
+  namespace function called from a constructor is shadowed by a method of the
+  same name; `Json.Array`/`Json.Object` iteration is `GLib.List<weak Node>`;
+  `GLib.FileStream` has no `close()` (the compact wrapper frees it); the
+  generated C needs `GETTEXT_PACKAGE` defined project-wide.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.

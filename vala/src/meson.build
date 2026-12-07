@@ -38,8 +38,21 @@ core_sources = files(
   'core/timer.vala',
 )
 
+# OS and IO (invariant 2). Still headlessly testable: no GTK here either.
+platform_sources = files(
+  'platform/audio.vala',
+  'platform/date.vala',
+  'platform/gettext.vala',
+  'platform/json_document.vala',
+  'platform/meta.vala',
+  'platform/random.vala',
+  'platform/store.vala',
+  'platform/transfer.vala',
+)
+
 app = executable('puzzle-timer-vala',
-  sources, core_sources, version_vala, resources,
+  sources, core_sources, platform_sources,
+  version_vala, locale_vala, changelog_vala, resources,
   dependencies: [gtk_dep, adw_dep, jsc_dep, json_dep, m_dep],
   install: true,
 )

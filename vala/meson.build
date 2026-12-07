@@ -15,8 +15,13 @@ project('puzzle-timer-vala', 'vala', 'c',
 
 fs = import('fs')
 gnome = import('gnome')
+i18n = import('i18n')
 cc = meson.get_compiler('c')
 m_dep = cc.find_library('m', required: false)
+
+# `GLib.dgettext()` and `GLib.Intl.bindtextdomain()` come from gi18n-lib.h,
+# which refuses to compile without the text domain.
+add_project_arguments('-DGETTEXT_PACKAGE="puzzle-timer"', language: 'c')
 
 gtk_dep = dependency('gtk4', version: '>= 4.22')
 adw_dep = dependency('libadwaita-1', version: '>= 1.9')
@@ -35,5 +40,31 @@ version_vala = configure_file(
   configuration: version_conf,
 )
 
+# The catalogs install beside the app's data, like the Rust tree's, rather
+# than in `$datadir/locale`: a Flatpak splits that directory into a
+# language-filtered extension, which would take the app's only translation
+# with it. `src/locale.vala.in` bakes both the build-tree and installed
+# directories; `platform/i18n.vala` picks the one that exists.
+catalogdir = get_option('prefix') / get_option('datadir') / 'puzzle-timer' / 'locale'
+locale_conf = configuration_data()
+locale_conf.set('BUILD_LOCALE_DIR', meson.project_build_root() / 'po')
+locale_conf.set('INSTALL_LOCALE_DIR', catalogdir)
+locale_vala = configure_file(
+  input: 'src/locale.vala.in',
+  output: 'locale.vala',
+  configuration: locale_conf,
+)
+
+# The changelog is embedded: the About dialog parses its release notes and a
+# packaged binary should not depend on a data file for that.
+embed_text = find_program('tools/embed_text.py')
+changelog_vala = custom_target(
+  'changelog-vala',
+  input: fs.parent(meson.project_source_root()) / 'CHANGELOG.md',
+  output: 'changelog.vala',
+  command: [embed_text, '@INPUT@', 'CHANGELOG', '@OUTPUT@'],
+)
+
+subdir('po')
 subdir('src')
 subdir('tests')

@@ -1,0 +1,7 @@
+// Generated from meson.build; do not edit.
+//
+// The comparison tree reads the catalogs from the build tree while it runs
+// from `vala/builddir`, and from the install directory once Meson has
+// installed it. `platform/i18n.vala` picks the first that exists.
+public const string BUILD_LOCALE_DIR = "@BUILD_LOCALE_DIR@";
+public const string INSTALL_LOCALE_DIR = "@INSTALL_LOCALE_DIR@";
