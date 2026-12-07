@@ -178,7 +178,12 @@ namespace PuzzleTimer {
             ));
 
             // ---- sidebar --------------------------------------------------
-            sidebar = new SessionMenu (app, (id) => switch_session (id));
+            sidebar = new SessionMenu (
+                app, (id) => switch_session (id),
+                () => new_session (),
+                () => rename_active (),
+                () => delete_active_session ()
+            );
 
             // The list builds the whole pane, header included: it owns the
             // selection footer the header's controls sit above.
@@ -189,7 +194,6 @@ namespace PuzzleTimer {
                 (solves) => edit_solves (solves)
             );
             var sidebar_view = times.widget;
-
             // ---- content header -------------------------------------------
             header = new Adw.HeaderBar () { show_title = true };
             sidebar_toggle = new Gtk.ToggleButton () {
@@ -721,6 +725,87 @@ namespace PuzzleTimer {
             after_session_change ();
         }
 
+        private void new_session () {
+            NameValidator validate =
+                (name) => state.library.name_error (name, null);
+            prompt_session_name (
+                this, t0 (MessageKey.SessionNew),
+                t0 (MessageKey.CommonCreate),
+                t0 (MessageKey.SessionNewDescription), "",
+                validate, (name) => create_session (name)
+            );
+        }
+
+        private void create_session (string name) {
+            if (state.library.create (name, null, true) == null) {
+                return;
+            }
+            state.save_index ();
+            // A brand-new session has no file yet: the cache seeds it so the
+            // list reads it immediately instead of an empty file on disk.
+            after_session_change ();
+        }
+
+        private void rename_active () {
+            var active = state.library.find (state.active_id);
+            if (active == null) {
+                return;
+            }
+            rename_session (active.id, active.name);
+        }
+
+        private void rename_session (string id, string current) {
+            NameValidator validate =
+                (name) => state.library.name_error (name, id);
+            prompt_session_name (
+                this, t0 (MessageKey.SessionRename),
+                t0 (MessageKey.CommonRename), "", current,
+                validate, (name) => apply_rename (id, name)
+            );
+        }
+
+        private void apply_rename (string id, string name) {
+            if (!state.library.rename (id, name)) {
+                return;
+            }
+            state.save_index ();
+            var entries = state.library.entries ();
+            sidebar.rebuild (entries, state.active_id);
+        }
+
+        private void delete_active_session () {
+            var entries = state.library.entries ();
+            if (entries.length <= 1) {
+                return;
+            }
+            SessionEntry? entry = null;
+            foreach (var candidate in entries) {
+                if (candidate.id == state.active_id) {
+                    entry = candidate;
+                    break;
+                }
+            }
+            if (entry == null) {
+                return;
+            }
+            var target = (!) entry;
+            var solve_count = state.session (target.id).solves ().length;
+            confirm_session_delete (
+                this, target.name, solve_count,
+                () => apply_delete_session (target.id)
+            );
+        }
+
+        private void apply_delete_session (string id) {
+            if (!state.library.remove (id)) {
+                return;
+            }
+            state.forget_session (id);
+            state.store.delete_session_file (id);
+            state.save_index ();
+            after_session_change ();
+        }
+
         private void refresh_solves () {
             var solves = state.active_session ().solves ();
             times.rebuild (solves);
@@ -1106,6 +1191,12 @@ namespace PuzzleTimer {
             solve_delete.activate.connect (() => delete_selected ());
             app.add_action (solve_delete);
 
+            // ---- sessions ---------------------------------------------------
+            // `SessionMenu` installs `session-new`, `session-rename` and
+            // `session-delete` with its own callbacks; the accelerators below
+            // just name them, so a second registration would only replace the
+            // first with an identical one.
+
             app.set_accels_for_action ("app.fullscreen", { "F11" });
             app.set_accels_for_action ("app.sidebar", { "<Control>b" });
             app.set_accels_for_action ("app.quit", { "<Control>q" });
@@ -1117,6 +1208,11 @@ namespace PuzzleTimer {
             app.set_accels_for_action ("app.solve-dnf", { "<Control>3" });
             app.set_accels_for_action ("app.solve-edit", { "<Control>e" });
             app.set_accels_for_action ("app.solve-delete", { "Delete" });
+            app.set_accels_for_action ("app.session-new", { "<Control>n" });
+            app.set_accels_for_action ("app.session-rename", { "F2" });
+            app.set_accels_for_action (
+                "app.session-delete", { "<Control>Delete" }
+            );
         }
 
         private void install_keys () {

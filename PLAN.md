@@ -2017,6 +2017,16 @@ apps can run at once.
 6. **V5 — UI features.** `ColumnView` list and factories, editors, session
    manager with drag reorder, statistics tabs/charts/heat map, preferences,
    shortcuts, About, import/export dialogs.
+   **Landed so far (2026-12-08)** — the solve list is a `Gtk.ColumnView` over
+   a `Gtk.StringList` of ids with `#`, time, ao5 and ao12, a selection footer
+   (Edit, Delete) and the same undo toast as Rust; the editor is one
+   `Adw.Dialog` for grade and comment, with DNF shown as `DNF(12.34)` and a
+   scramble past 200 characters behind an expander. Sessions now have new,
+   rename and delete through `SessionMenu`'s own actions and `Adw.AlertDialog`
+   prompts, with Ctrl+N / F2 / Ctrl+Delete accelerators (F2 is swallowed by
+   the timer's key controller exactly as in Rust, so the menu is the working
+   path in both). The manager dialog, type picker, statistics, preferences,
+   shortcuts, About and import/export remain.
 7. **V6 — parity and packaging.** The gate above, the data round-trip, live
    checkpoints, i18n completeness, AUR/Flatpak builds as measurements, and the
    measured comparison the original M19 asked for (LOC, build/deps, binary
@@ -2095,6 +2105,20 @@ apps can run at once.
   `(owned)`, and `comment = null` inside an object initializer emits
   `_g_free0 (NULL)` and fails to compile — leaving the default out is the
   fix.
+- **V5 part 1 (2026-12-08).** The list and editor are the two new files
+  (`ui/times_list.vala`, `ui/solve_editor.vala`), plus `ui/session_dialogs.vala`
+  for the name and delete prompts. Under Xephyr a double-click opens the
+  editor, its DNF toggle then Save writes `"penalty": "dnf"`, Ctrl+1 clears
+  it, the footer's trash removes the row, Ctrl+N creates and activates
+  "Practice", the menu's Rename writes "Drills" and its Delete removes the
+  active session and falls back to the remaining one, and Ctrl+Q exits
+  flushed; `meson test` stays 3/3 with 327 cases. Vala friction: a captured
+  `string[]` is not a null-terminated `char**`, so `css_classes` read past the
+  array and crashed inside `g_str_hash` — cell classes are now added one by
+  one in `setup`; `var` cannot infer a delegate, so a zero-argument step kept
+  in a variable needs a named delegate type; and `SessionMenu` installs
+  `session-new`/`rename`/`delete` itself, so a second registration in the
+  window only replaces the first.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.
