@@ -266,6 +266,12 @@ namespace PuzzleTimer.Core {
         return cached_types;
     }
 
+    /// Every entry, in csTimer's menu order — the order the scramble sweep
+    /// and the parity hash depend on.
+    public ScrambleType[] all_scramble_types () {
+        return scramble_types ();
+    }
+
     /// The catalogue entry for `id`, if it is one of ours.
     public ScrambleType? scramble_type (string id) {
         foreach (var entry in scramble_types ()) {

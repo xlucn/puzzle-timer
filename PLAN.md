@@ -1997,6 +1997,14 @@ apps can run at once.
    stays open.
 4. **V3 — engine.** JSC worker and the three-call host API; the sweep binary
    and the parity hash.
+   **Landed 2026-12-07** — `scramble-sweep` drives the app's own JSC bridge
+   over all 206 catalogue types with seed 42 and `getImage` in the same round
+   trip, and its `id<TAB>json-string` dump hashes to
+   `7750f9e8e1eaf18540c43a8ec7f6d574` — the Node reference value from
+   RUST-PORT §2 — with `OK=206 empty=0 images=177 failures=0`. `--hash` is a
+   `meson test` gate, so a shim or bundle drift fails the build. 327 `ok`
+   cases headlessly (2 new: the flat catalogue order and serde-compatible
+   string quoting).
 5. **V4 — UI shell.** Window, bands, header/sidebar, timer, scramble panel
    and diagram, continuous-size plumbing from `Gdk.Surface` layout and the
    after-paint pass.
@@ -2064,6 +2072,12 @@ apps can run at once.
   same name; `Json.Array`/`Json.Object` iteration is `GLib.List<weak Node>`;
   `GLib.FileStream` has no `close()` (the compact wrapper frees it); the
   generated C needs `GETTEXT_PACKAGE` defined project-wide.
+- **V3 (2026-12-07).** `scramble-sweep` over the 206 catalogue types takes
+  8.3 s in the debug build and reproduces the Node reference hash
+  `7750f9e8e1eaf18540c43a8ec7f6d574` byte for byte (`OK=206 images=177`).
+  `--hash` is a Meson gate. No engine friction beyond V0: the three host
+  calls and the shim are already the app's, so the port had nothing new to
+  earn — which is itself the result.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.

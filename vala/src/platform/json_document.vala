@@ -21,6 +21,16 @@ namespace PuzzleTimer.Platform {
         return text.str;
     }
 
+    /// One JSON string literal, exactly as `serde_json` writes it. The
+    /// scramble sweep's parity dump is the caller: the reference hash is an
+    /// md5 of `id<TAB>json-string` lines, so the quoting has to agree byte for
+    /// byte, not merely parse back to the same text.
+    public string json_quote (string text) {
+        var buffer = new GLib.StringBuilder ();
+        write_string (buffer, text);
+        return buffer.str;
+    }
+
     private void write_indent (GLib.StringBuilder buffer, uint depth) {
         for (uint i = 0; i < depth; i++) {
             buffer.append ("  ");

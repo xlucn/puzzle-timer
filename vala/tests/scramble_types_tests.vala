@@ -42,6 +42,15 @@ namespace PuzzleTimer.Tests {
             GLib.assert_true (is_scramble_type (SCRAMBLE_DEFAULT_TYPE));
         });
 
+        GLib.Test.add_func ("/scramble_types/the_flat_catalogue_is_the_sweep_order", () => {
+            var types = all_scramble_types ();
+            GLib.assert_cmpuint (types.length, GLib.CompareOperator.EQ,
+                                 CSTIMER_MODULE_TYPE_COUNT);
+            GLib.assert_cmpstr (types[0].id, GLib.CompareOperator.EQ, "333");
+            GLib.assert_cmpstr (types[types.length - 1].id,
+                                GLib.CompareOperator.EQ, "eide");
+        });
+
         GLib.Test.add_func ("/scramble_types/every_type_has_name_group_length", () => {
             foreach (var group in scramble_groups ()) {
                 foreach (var choice in group.choices) {

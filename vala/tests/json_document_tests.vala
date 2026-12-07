@@ -71,5 +71,16 @@ namespace PuzzleTimer.Tests {
             var text = pretty_document (builder.get_root ());
             GLib.assert_true (text.contains ("\\t\\b\\f\\r\\u0001"));
         });
+
+        GLib.Test.add_func ("/platform/json_document/quotes_one_string_like_serde_json", () => {
+            // The sweep's parity dump is hashed as text, so the escaping has to
+            // match serde_json exactly, not just parse back.
+            GLib.assert_cmpstr (json_quote ("a\"b\\c\nd\te\u0001"),
+                                GLib.CompareOperator.EQ,
+                                "\"a\\\"b\\\\c\\nd\\te\\u0001\"");
+            GLib.assert_cmpstr (json_quote ("R U R' U'"),
+                                GLib.CompareOperator.EQ,
+                                "\"R U R' U'\"");
+        });
     }
 }

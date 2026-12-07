@@ -62,3 +62,21 @@ test('v0 scramble round trip',
   args: ['--check'],
   timeout: 60,
 )
+
+# The engine health check: every catalogue type through the same JSC bridge,
+# with the md5 of the reference dump as the gate (RUST-PORT.md §2).
+sweep = executable('scramble-sweep',
+  'bin/scramble_sweep.vala',
+  'resources.vala',
+  'scramble/engine.vala',
+  'core/scramble_types.vala',
+  'platform/json_document.vala',
+  resources,
+  dependencies: [glib_dep, gobject_dep, jsc_dep, json_dep],
+)
+
+test('scramble sweep parity',
+  sweep,
+  args: ['--hash'],
+  timeout: 180,
+)
