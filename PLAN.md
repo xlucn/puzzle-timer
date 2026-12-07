@@ -1980,6 +1980,8 @@ apps can run at once.
    `stats`, `charts`, `records`, `activity`, `session`, `session_library`,
    `cs_timer_format`, `session_import`, `scramble_types`, `scramble_feed`,
    `layout`, `i18n`, `preferences`), carrying the tests into `GLib.Test`.
+   **Landed 2026-12-06 (uncommitted)** — all 16 modules, `json_number` folded
+   into the codec; 272 `ok` cases in `meson test`, no failures.
 3. **V2 — platform and store.** Json-GLib parse/generate with a **custom
    number writer** so integers and key order match the Rust files; atomic
    writes, quarantine, debounce; CSPRNG via a small `CCode` `getrandom(2)`
@@ -2038,6 +2040,12 @@ apps can run at once.
   seeded `42` return the same 3x3 scramble as the probe's sample, the diagram
   is 4,469 bytes, and two queued jobs arrive in order. `meson test` passes.
   The window opens under Xephyr at 720×480 and the scramble readout matches.
+- **V1 (2026-12-06).** The whole `core/` port — 16 modules, `json_number`
+  folded into the codec — passes 272 `GLib.Test` cases headlessly. Vala
+  friction worth recording for the verdict: no numeric separators, no
+  function overloading, `base` is reserved, `array.length = n` does not
+  reallocate (silently writes past a zero-size array), `GLib.Array<T>` cannot
+  hold value types, and nullable/boxed values become `GLib.Object` wrappers.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.

@@ -17,9 +17,30 @@ sources = files(
   'scramble/worker.vala',
 )
 
+# Pure Vala, no GTK: testable headlessly (invariant 1).
+core_sources = files(
+  'core/activity.vala',
+  'core/calendar.vala',
+  'core/charts.vala',
+  'core/i18n.vala',
+  'locales/en.vala',
+  'core/cs_timer_format.vala',
+  'core/session.vala',
+  'core/session_import.vala',
+  'core/session_library.vala',
+  'core/layout.vala',
+  'core/preferences.vala',
+  'core/records.vala',
+  'core/scramble_feed.vala',
+  'core/scramble_types.vala',
+  'core/stats.vala',
+  'core/time.vala',
+  'core/timer.vala',
+)
+
 app = executable('puzzle-timer-vala',
-  sources, version_vala, resources,
-  dependencies: [gtk_dep, adw_dep, jsc_dep],
+  sources, core_sources, version_vala, resources,
+  dependencies: [gtk_dep, adw_dep, jsc_dep, json_dep, m_dep],
   install: true,
 )
 

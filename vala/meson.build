@@ -15,10 +15,15 @@ project('puzzle-timer-vala', 'vala', 'c',
 
 fs = import('fs')
 gnome = import('gnome')
+cc = meson.get_compiler('c')
+m_dep = cc.find_library('m', required: false)
 
 gtk_dep = dependency('gtk4', version: '>= 4.22')
 adw_dep = dependency('libadwaita-1', version: '>= 1.9')
 jsc_dep = dependency('javascriptcoregtk-6.0')
+glib_dep = dependency('glib-2.0', version: '>= 2.74')
+gobject_dep = dependency('gobject-2.0', version: '>= 2.74')
+json_dep = dependency('json-glib-1.0', version: '>= 1.6')
 
 # Invariant 8 stays Rust-side; the comparison tree takes its version from
 # here so the About dialog has one number to read.
@@ -31,3 +36,4 @@ version_vala = configure_file(
 )
 
 subdir('src')
+subdir('tests')
