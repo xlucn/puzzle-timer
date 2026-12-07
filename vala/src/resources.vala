@@ -14,4 +14,5 @@ namespace PuzzleTimer {
 
     public const string SHIM_PATH = "/io/github/xlucn/PuzzleTimer/scramble/shim.js";
     public const string BUNDLE_PATH = "/io/github/xlucn/PuzzleTimer/scramble/cstimer_module.js";
+    public const string STYLE_PATH = "/io/github/xlucn/PuzzleTimer/style.css";
 }

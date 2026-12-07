@@ -14,6 +14,22 @@ namespace PuzzleTimer {
             );
         }
 
+        protected override void startup () {
+            base.startup ();
+
+            // The stylesheet is compiled into the binary; installing it at
+            // startup means every window, including one opened later, paints
+            // with it.
+            var provider = new Gtk.CssProvider ();
+            provider.load_from_string (load_resource (STYLE_PATH));
+            var display = Gdk.Display.get_default ();
+            if (display != null) {
+                Gtk.StyleContext.add_provider_for_display (
+                    display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                );
+            }
+        }
+
         protected override void activate () {
             var window = new Window (this);
             window.present ();

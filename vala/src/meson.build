@@ -15,6 +15,14 @@ sources = files(
   'resources.vala',
   'scramble/engine.vala',
   'scramble/worker.vala',
+  'ui/diagram_slot.vala',
+  'ui/font_size.vala',
+  'ui/scramble_options.vala',
+  'ui/scramble_panel.vala',
+  'ui/sidebar.vala',
+  'ui/state.vala',
+  'ui/stats_strip.vala',
+  'ui/timer_view.vala',
 )
 
 # Pure Vala, no GTK: testable headlessly (invariant 1).

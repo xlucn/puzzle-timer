@@ -6,6 +6,8 @@
 // advances the shared RNG stream, so it is called only when the caller asks
 // for it, in the same round trip as `getScramble`.
 
+using PuzzleTimer.Core;
+
 namespace PuzzleTimer {
 
     public class ScrambleJob : GLib.Object {
@@ -14,11 +16,17 @@ namespace PuzzleTimer {
         public uint length { get; construct; }
         public string pre_scramble { get; construct; }
         public bool with_image { get; construct; }
+        /// csTimer's "fast" option: swap a slow solver for its random-move
+        /// stand-in. The type the feed knows stays the real one, so a result
+        /// is still matched to the right request.
+        public bool fast = false;
 
         public ScrambleJob (uint64 seq, string type_id, uint length,
-                            string pre_scramble, bool with_image) {
+                            string pre_scramble, bool with_image,
+                            bool fast = false) {
             Object (seq: seq, type_id: type_id, length: length,
                     pre_scramble: pre_scramble, with_image: with_image);
+            this.fast = fast;
         }
     }
 
@@ -89,8 +97,13 @@ namespace PuzzleTimer {
             // Always set it: an empty string must clear the previous setup.
             ctx.set_value ("preScr", new JSC.Value.string (ctx, job.pre_scramble));
 
+            // The feed's type stays the real one; only the generator changes.
+            var generator = job.fast
+                ? (fast_scramble_type (job.type_id) ?? job.type_id)
+                : job.type_id;
+
             JSC.Value[] args = {
-                new JSC.Value.string (ctx, job.type_id),
+                new JSC.Value.string (ctx, generator),
                 new JSC.Value.number (ctx, job.length),
             };
             var text = get_scr.function_callv (args);
@@ -110,7 +123,7 @@ namespace PuzzleTimer {
                     return answer;
                 }
                 JSC.Value[] image_args = {
-                    text, new JSC.Value.string (ctx, job.type_id),
+                    text, new JSC.Value.string (ctx, generator),
                 };
                 var image = get_img.function_callv (image_args);
                 if (image == null) {

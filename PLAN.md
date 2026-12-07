@@ -2008,6 +2008,12 @@ apps can run at once.
 5. **V4 — UI shell.** Window, bands, header/sidebar, timer, scramble panel
    and diagram, continuous-size plumbing from `Gdk.Surface` layout and the
    after-paint pass.
+   **Landed 2026-12-08** — the window carries the three bands, the timer owns
+   the view while arming/inspecting/solving, the scramble controls move to the
+   bottom bar below 540 px, and the diagram is placed rows/columns/nowhere by
+   the layout. The sidebar switches sessions only: new, rename, delete and the
+   manager stay V5, and `SessionMenu` hides those controls when it is built
+   without their callbacks rather than showing dead rows.
 6. **V5 — UI features.** `ColumnView` list and factories, editors, session
    manager with drag reorder, statistics tabs/charts/heat map, preferences,
    shortcuts, About, import/export dialogs.
@@ -2078,6 +2084,17 @@ apps can run at once.
   `--hash` is a Meson gate. No engine friction beyond V0: the three host
   calls and the shim are already the app's, so the port had nothing new to
   earn — which is itself the result.
+- **V4 (2026-12-08).** Twelve Vala files build into the shell. Under Xephyr
+  the window opens at 900×540, a space-armed solve reaches the session file
+  through the 250 ms debounce carrying the engine's own scramble text, window
+  resizes at 400/420/500/900/1200 px raise no GTK criticals as the bands
+  swap the selector row, and Ctrl+Q exits with the store flushed. Vala
+  friction: a method and a property setter cannot share a name
+  (`set_preferences` beside `preferences` is a C redefinition), an
+  `Adw.Breakpoint` takes ownership of its condition so the local needs
+  `(owned)`, and `comment = null` inside an object initializer emits
+  `_g_free0 (NULL)` and fails to compile — leaving the default out is the
+  fix.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.
