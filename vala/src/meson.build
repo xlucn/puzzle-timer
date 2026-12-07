@@ -26,6 +26,7 @@ sources = files(
   'ui/stats_strip.vala',
   'ui/timer_view.vala',
   'ui/times_list.vala',
+  'ui/type_picker.vala',
 )
 
 # Pure Vala, no GTK: testable headlessly (invariant 1).

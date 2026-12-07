@@ -231,6 +231,12 @@ namespace PuzzleTimer {
                 popover = options.popover,
                 css_classes = { "flat" },
             };
+            // The main half of the split button opens the picker; the arrow
+            // opens the current type's options.
+            type_control.clicked.connect (() => {
+                open_type_picker (this, scramble_type,
+                                  (id) => pick_type (id));
+            });
             header.set_title_widget (type_title);
             header.pack_start (refresh_button);
             header.pack_start (copy_button);
@@ -642,6 +648,17 @@ namespace PuzzleTimer {
             var request = feed.set_type (type_id, current_length);
             dispatch (request);
             render_feed ();
+        }
+
+        /// A type chosen in the picker belongs to the session: switching
+        /// sessions restores it, and a restart keeps it.
+        private void pick_type (string type_id) {
+            if (scramble_type == type_id) {
+                return;
+            }
+            state.library.set_scramble_type (state.active_id, type_id);
+            state.save_index ();
+            set_type (type_id);
         }
 
         private void update_type_title () {
