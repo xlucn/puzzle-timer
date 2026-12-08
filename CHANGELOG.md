@@ -7,27 +7,26 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-This release focuses on packaging. The app is now packaged in [AUR].
-Github Actions publishes a nightly build for Linux and Windows.
+This release focuses on packaging. Meson build system has been added. The app is now packaged in [AUR].
+
+Github Actions publishes a nightly build for Linux (both binary package and flatpak package) and Windows.
 
 ### Added
 
-- Meson build system.
-- Flatpak manifest files.
 - Click to expand long scramble texts.
 - The current scramble type will be visible upon type chooser opens.
-
-### Fixed
-
-- Keep touch screen support when mouse control is disabled.
-- The app icon now shows correctly.
-- Cancel button in the inspection now works properly.
-- The scramble diagram could exceed the visible area.
 
 ### Changed
 
 - Using po files for translations instead of in rust code.
-- Optimized timer layout strategy.
+- Optimized timer layout strategy. You could notice how it centers better in the available space.
+
+### Fixed
+
+- Keep touch screen support on when mouse control is disabled.
+- The app icon now shows correctly.
+- Cancel button in the inspection now works properly.
+- The scramble diagram cannot exceed the visible area anymore.
 
 ## [0.4.0] — 2026-11-14
 
