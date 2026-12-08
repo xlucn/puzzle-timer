@@ -2028,9 +2028,11 @@ apps can run at once.
    path in both). The type picker is an `Adw.NavigationSplitView` with an
    `Adw.Sidebar` of categories and a rebuilt list of the browsed group's
    types, collapsing to the sidebar-as-page breakpoint below 540 px, and a
-   pick is written to the session's `scrambleType` and persisted. The manager
-   dialog, statistics, preferences, shortcuts, About and import/export
-   remain.
+   pick is written to the session's `scrambleType` and persisted. The session
+   manager lists every session with its solve count and type, switches on a
+   click, renames and deletes from row buttons, and reorders by dragging the
+   handle; a library change rebuilds the rows in one idle pass. Statistics,
+   preferences, shortcuts, About and import/export remain.
 7. **V6 — parity and packaging.** The gate above, the data round-trip, live
    checkpoints, i18n completeness, AUR/Flatpak builds as measurements, and the
    measured comparison the original M19 asked for (LOC, build/deps, binary

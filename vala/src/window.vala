@@ -105,6 +105,7 @@ namespace PuzzleTimer {
         private StatsStrip strip;
         private SessionMenu sidebar;
         private TimesList times;
+        private SessionManager? manager = null;
         private ScramblePanel panel;
 
         private Adw.OverlaySplitView split;
@@ -182,7 +183,8 @@ namespace PuzzleTimer {
                 app, (id) => switch_session (id),
                 () => new_session (),
                 () => rename_active (),
-                () => delete_active_session ()
+                () => delete_active_session (),
+                () => toggle_manager ()
             );
 
             // The list builds the whole pane, header included: it owns the
@@ -823,6 +825,43 @@ namespace PuzzleTimer {
             after_session_change ();
         }
 
+        /// The manager button and Ctrl+M are one toggle: a second press
+        /// closes the dialog rather than stacking another.
+        private void toggle_manager () {
+            if (manager != null) {
+                manager.close ();
+                return;
+            }
+            manager = new SessionManager (
+                this, state,
+                (id) => switch_session (id),
+                () => new_session (),
+                (id, name) => rename_session (id, name),
+                (id, name, count) => confirm_delete_session (id, name, count),
+                (id, to) => move_session (id, to)
+            );
+            manager.closed.connect (() => {
+                manager = null;
+            });
+        }
+
+        private void confirm_delete_session (string id, string name,
+                                             uint solve_count) {
+            confirm_session_delete (
+                this, name, solve_count, () => apply_delete_session (id)
+            );
+        }
+
+        /// Display order only: the active session stays active, and the header
+        /// menu and the manager rows both follow.
+        private void move_session (string id, int to_index) {
+            if (!state.library.move_entry (id, to_index)) {
+                return;
+            }
+            state.save_index ();
+            sidebar.rebuild (state.library.entries (), state.active_id);
+        }
+
         private void refresh_solves () {
             var solves = state.active_session ().solves ();
             times.rebuild (solves);
@@ -1213,6 +1252,11 @@ namespace PuzzleTimer {
             // `session-delete` with its own callbacks; the accelerators below
             // just name them, so a second registration would only replace the
             // first with an identical one.
+            var session_manager = new GLib.SimpleAction (
+                "session-manager", null
+            );
+            session_manager.activate.connect (() => toggle_manager ());
+            app.add_action (session_manager);
 
             app.set_accels_for_action ("app.fullscreen", { "F11" });
             app.set_accels_for_action ("app.sidebar", { "<Control>b" });
@@ -1230,6 +1274,7 @@ namespace PuzzleTimer {
             app.set_accels_for_action (
                 "app.session-delete", { "<Control>Delete" }
             );
+            app.set_accels_for_action ("app.session-manager", { "<Control>m" });
         }
 
         private void install_keys () {

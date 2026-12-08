@@ -20,6 +20,7 @@ sources = files(
   'ui/scramble_options.vala',
   'ui/scramble_panel.vala',
   'ui/session_dialogs.vala',
+  'ui/session_manager.vala',
   'ui/sidebar.vala',
   'ui/solve_editor.vala',
   'ui/state.vala',
