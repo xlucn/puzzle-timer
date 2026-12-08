@@ -2034,7 +2034,9 @@ apps can run at once.
    handle; a library change rebuilds the rows in one idle pass. The shortcuts
    dialog lists every binding by area, and About reads the version, URLs and
    licence from `platform::meta` and renders the release notes from the
-   embedded changelog. Statistics, preferences and import/export remain.
+   embedded changelog. The preferences dialog writes each timer, appearance
+   and scramble row straight through `AppState` and applies it to the running
+   window. Statistics and import/export remain.
 7. **V6 — parity and packaging.** The gate above, the data round-trip, live
    checkpoints, i18n completeness, AUR/Flatpak builds as measurements, and the
    measured comparison the original M19 asked for (LOC, build/deps, binary
@@ -2132,6 +2134,19 @@ apps can run at once.
   window only replaces the first; and an `owned` delegate parameter assigned
   to a field arrives as `null` (the "copying delegates" warning is the
   symptom), so the picker's callback is passed by value.
+- **V5 parts 3–5 (2026-12-08).** The shortcuts reference, About and the
+  preferences dialog are three more files. Under Xephyr the manager's
+  reorder/delete/new flows work, Ctrl+? opens the shortcut list, the menu's
+  About renders the changelog notes without a `GMarkup` error, and
+  Ctrl+comma opens Preferences: toggling inspection, sound, hold and mouse,
+  switching theme and language, moving all three size rows, typing a
+  pre-scramble (committed on Enter and again on close), and turning the
+  diagram off each write `prefs.json` immediately, whose bytes keep the Rust
+  key order and integer/double distinction. Vala friction: `Gtk.License`
+  spells the GPL-3.0-or-later value `GPL_3_0`, not `GPL_30`; a delegate
+  stored in a local and connected twice needs a method and a field instead
+  (Vala does not ref a copied delegate); and `Adw.PreferencesDialog`'s page
+  switcher takes arrow keys then space, not a click, in the Xephyr run.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.

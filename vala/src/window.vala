@@ -106,6 +106,7 @@ namespace PuzzleTimer {
         private SessionMenu sidebar;
         private TimesList times;
         private SessionManager? manager = null;
+        private PreferencesDialog? preferences_dialog = null;
         private ScramblePanel panel;
 
         private Adw.OverlaySplitView split;
@@ -343,6 +344,9 @@ namespace PuzzleTimer {
 
             // ---- app menu --------------------------------------------------
             var application_section = new GLib.Menu ();
+            application_section.append (
+                t0 (MessageKey.MenuPreferences), "app.preferences"
+            );
             application_section.append (
                 t0 (MessageKey.MenuShortcuts), "app.shortcuts"
             );
@@ -647,6 +651,18 @@ namespace PuzzleTimer {
             refresh_scramble ();
         }
 
+        /// Toggle WCA inspection without restarting the timer: the core
+        /// cancels a countdown that is already running, and a hold releases
+        /// into an ungraded run.
+        private void set_inspection (bool enabled) {
+            timer.set_inspection (enabled, now_ms ());
+            ensure_ticking ();
+        }
+
+        private void set_hold_threshold (double milliseconds) {
+            timer.set_hold_threshold (milliseconds);
+        }
+
         private void set_type (string type_id) {
             if (scramble_type == type_id) {
                 return;
@@ -855,6 +871,26 @@ namespace PuzzleTimer {
             );
             manager.closed.connect (() => {
                 manager = null;
+            });
+        }
+
+        /// The preferences dialog. Rows apply as they change; the window is
+        /// the one that can reach the timer, the layout and the scramble.
+        private void open_preferences () {
+            if (preferences_dialog != null) {
+                return;
+            }
+            preferences_dialog = new PreferencesDialog (
+                this, preferences, state,
+                (enabled) => set_inspection (enabled),
+                (milliseconds) => set_hold_threshold (milliseconds),
+                (scheme) => apply_color_scheme (scheme),
+                () => layout_now (),
+                () => refresh_scramble (),
+                (enabled) => set_scramble_image (enabled)
+            );
+            preferences_dialog.closed.connect (() => {
+                preferences_dialog = null;
             });
         }
 
@@ -1237,6 +1273,12 @@ namespace PuzzleTimer {
             shortcuts_action.activate.connect (() => open_shortcuts (this));
             app.add_action (shortcuts_action);
 
+            var preferences_action = new GLib.SimpleAction (
+                "preferences", null
+            );
+            preferences_action.activate.connect (() => open_preferences ());
+            app.add_action (preferences_action);
+
             var about_action = new GLib.SimpleAction ("about", null);
             about_action.activate.connect (() => open_about (this));
             app.add_action (about_action);
@@ -1284,6 +1326,9 @@ namespace PuzzleTimer {
             app.set_accels_for_action ("app.quit", { "<Control>q" });
             app.set_accels_for_action (
                 "app.shortcuts", { "<Control>question" }
+            );
+            app.set_accels_for_action (
+                "app.preferences", { "<Control>comma" }
             );
             app.set_accels_for_action (
                 "app.copy-scramble", { "<Control>c" }
