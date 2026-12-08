@@ -2031,8 +2031,10 @@ apps can run at once.
    pick is written to the session's `scrambleType` and persisted. The session
    manager lists every session with its solve count and type, switches on a
    click, renames and deletes from row buttons, and reorders by dragging the
-   handle; a library change rebuilds the rows in one idle pass. Statistics,
-   preferences, shortcuts, About and import/export remain.
+   handle; a library change rebuilds the rows in one idle pass. The shortcuts
+   dialog lists every binding by area, and About reads the version, URLs and
+   licence from `platform::meta` and renders the release notes from the
+   embedded changelog. Statistics, preferences and import/export remain.
 7. **V6 — parity and packaging.** The gate above, the data round-trip, live
    checkpoints, i18n completeness, AUR/Flatpak builds as measurements, and the
    measured comparison the original M19 asked for (LOC, build/deps, binary

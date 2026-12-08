@@ -342,12 +342,25 @@ namespace PuzzleTimer {
             content = toast_overlay;
 
             // ---- app menu --------------------------------------------------
+            var application_section = new GLib.Menu ();
+            application_section.append (
+                t0 (MessageKey.MenuShortcuts), "app.shortcuts"
+            );
+            var about_params = new GLib.HashTable<string, Param> (
+                GLib.str_hash, GLib.str_equal
+            );
+            about_params.insert ("name", Param.text (t0 (MessageKey.AppName)));
+            application_section.append (
+                t (MessageKey.MenuAbout, about_params), "app.about"
+            );
+
             var window_section = new GLib.Menu ();
             window_section.append (
                 fullscreen_menu_label (this), "app.fullscreen"
             );
             window_section.append (t0 (MessageKey.MenuQuit), "app.quit");
             var menu = new GLib.Menu ();
+            menu.append_section (null, application_section);
             menu.append_section (null, window_section);
             var menu_button = new Gtk.MenuButton () {
                 icon_name = "open-menu-symbolic",
@@ -1220,6 +1233,14 @@ namespace PuzzleTimer {
             copy_action.activate.connect (() => copy_scramble ());
             app.add_action (copy_action);
 
+            var shortcuts_action = new GLib.SimpleAction ("shortcuts", null);
+            shortcuts_action.activate.connect (() => open_shortcuts (this));
+            app.add_action (shortcuts_action);
+
+            var about_action = new GLib.SimpleAction ("about", null);
+            about_action.activate.connect (() => open_about (this));
+            app.add_action (about_action);
+
             var quit = new GLib.SimpleAction ("quit", null);
             quit.activate.connect (() => {
                 state.flush ();
@@ -1261,6 +1282,9 @@ namespace PuzzleTimer {
             app.set_accels_for_action ("app.fullscreen", { "F11" });
             app.set_accels_for_action ("app.sidebar", { "<Control>b" });
             app.set_accels_for_action ("app.quit", { "<Control>q" });
+            app.set_accels_for_action (
+                "app.shortcuts", { "<Control>question" }
+            );
             app.set_accels_for_action (
                 "app.copy-scramble", { "<Control>c" }
             );
