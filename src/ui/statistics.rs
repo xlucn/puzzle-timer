@@ -655,9 +655,16 @@ fn fit_cells(grid: &gtk::Grid, cells: &[gtk::Box], cell_size: &std::cell::Cell<i
     }
     let label_width = grid.child_at(0, 1).map(|child| child.width()).unwrap_or(30);
     let gaps = (HEATMAP_WEEKS * 3) as i32;
-    // The 4 px leaves room for the card's border/padding; without it the
-    // final column can tip the dialog's natural width past its content width.
-    let size = ((width - label_width - gaps - 4) / HEATMAP_WEEKS as i32).max(14);
+    // The subtraction is everything fixed between the grid and the scrolled
+    // tab: the card's border/padding (4 px), the body's 12 px margins on
+    // each side and the charts box's 12 px margins on each side. A
+    // size_request is the cell's minimum and natural width, so leaving only
+    // the 4 px lets the final column tip the dialog's natural width past its
+    // content width, and a minimum above the allocation floors the whole
+    // tab — horizontal scrollbar, width stuck. The floor stays below the
+    // ~8 px a cell gets at the dialog's narrowest width for the same reason.
+    const OVERHEAD: i32 = 4 + 24 + 24;
+    let size = ((width - label_width - gaps - OVERHEAD) / HEATMAP_WEEKS as i32).max(8);
     if size == cell_size.get() {
         return;
     }
