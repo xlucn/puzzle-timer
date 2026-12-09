@@ -2147,7 +2147,7 @@ apps can run at once.
   stored in a local and connected twice needs a method and a field instead
   (Vala does not ref a copied delegate); and `Adw.PreferencesDialog`'s page
   switcher takes arrow keys then space, not a click, in the Xephyr run.
-- **V5 statistics (2026-12-08).** `ui/statistics.vala` and `ui/charts.vala`
+- **V5 statistics (2026-12-09).** `ui/statistics.vala` and `ui/charts.vala`
   bring the last big dialog: a summary page whose averages table is a
   `Gtk.ColumnView` over a `StringList` (the cells read a shared row object), an
   overview of the activity numbers, one expandable row per statistic for the
@@ -2168,6 +2168,20 @@ apps can run at once.
   initializer. One deliberate difference: Ctrl+T is guarded by a dialog
   field, so a second press cannot stack a second copy the way the Rust
   action can.
+- **V5 data flow (2026-12-08).** `ui/data_flow.vala` adds the Data menu
+  section and Ctrl+O / Ctrl+Shift+S. The Gtk.FileDialog half is portal-backed
+  and does not map under Xephyr (the same real-desktop checkpoint the Rust
+  file records), so the probe drove both halves through two environment
+  variables, since removed: a two-session csTimer file created Weekly and
+  Blind, their `session*.json` files carried the imported solves with
+  `plus2`/`dnf`/comment intact, the index attached `333` and `333oh`, and an
+  export of the same run wrote all three sessions back with the csTimer
+  row shape. A non-JSON file reported `The file is not valid JSON` and created
+  nothing; an export into a missing directory reported the GIO error and left
+  no file. `meson test` stays 3/3. One deliberate difference: `seed_session`
+  queues a store write for the solves it caches, so quitting straight after an
+  import keeps them; the Rust port waits for the session's first edit, which
+  drops an import that is never touched again.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.

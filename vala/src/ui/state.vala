@@ -135,6 +135,12 @@ namespace PuzzleTimer {
                 arm_save ();
             });
             sessions.insert (id, session);
+            // The seeded solves have no file yet, and a cache subscription only
+            // writes on the next edit. Queue them now so an import survives a
+            // quit before the user touches the session (the Rust port leaves
+            // this write to the first solve). The caller flushes.
+            store.schedule_save (id, solves);
+            arm_save ();
         }
 
         public Session active_session () {

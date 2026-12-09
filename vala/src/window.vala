@@ -108,6 +108,7 @@ namespace PuzzleTimer {
         private SessionManager? manager = null;
         private PreferencesDialog? preferences_dialog = null;
         private StatisticsDialog? statistics_dialog = null;
+        private DataFlow data_flow;
         private ScramblePanel panel;
 
         private Adw.OverlaySplitView split;
@@ -349,6 +350,14 @@ namespace PuzzleTimer {
                 t0 (MessageKey.MenuStatistics), "app.statistics"
             );
 
+            var data_section = new GLib.Menu ();
+            data_section.append (
+                t0 (MessageKey.MenuImportData), "app.import-data"
+            );
+            data_section.append (
+                t0 (MessageKey.MenuExportData), "app.export-data"
+            );
+
             var application_section = new GLib.Menu ();
             application_section.append (
                 t0 (MessageKey.MenuPreferences), "app.preferences"
@@ -371,6 +380,7 @@ namespace PuzzleTimer {
             window_section.append (t0 (MessageKey.MenuQuit), "app.quit");
             var menu = new GLib.Menu ();
             menu.append_section (null, statistics_section);
+            menu.append_section (null, data_section);
             menu.append_section (null, application_section);
             menu.append_section (null, window_section);
             var menu_button = new Gtk.MenuButton () {
@@ -1300,6 +1310,22 @@ namespace PuzzleTimer {
             statistics_action.activate.connect (() => open_statistics ());
             app.add_action (statistics_action);
 
+            data_flow = new DataFlow (
+                this, state,
+                (message) => {
+                    toast_overlay.add_toast (new Adw.Toast (message));
+                },
+                () => after_session_change ()
+            );
+
+            var import_data = new GLib.SimpleAction ("import-data", null);
+            import_data.activate.connect (() => data_flow.import_data ());
+            app.add_action (import_data);
+
+            var export_data = new GLib.SimpleAction ("export-data", null);
+            export_data.activate.connect (() => data_flow.export_data ());
+            app.add_action (export_data);
+
             var preferences_action = new GLib.SimpleAction (
                 "preferences", null
             );
@@ -1358,6 +1384,10 @@ namespace PuzzleTimer {
                 "app.preferences", { "<Control>comma" }
             );
             app.set_accels_for_action ("app.statistics", { "<Control>t" });
+            app.set_accels_for_action ("app.import-data", { "<Control>o" });
+            app.set_accels_for_action (
+                "app.export-data", { "<Control><Shift>s" }
+            );
             app.set_accels_for_action (
                 "app.copy-scramble", { "<Control>c" }
             );

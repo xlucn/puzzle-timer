@@ -17,6 +17,7 @@ sources = files(
   'scramble/worker.vala',
   'ui/about.vala',
   'ui/charts.vala',
+  'ui/data_flow.vala',
   'ui/diagram_slot.vala',
   'ui/font_size.vala',
   'ui/preferences.vala',
