@@ -2147,6 +2147,27 @@ apps can run at once.
   stored in a local and connected twice needs a method and a field instead
   (Vala does not ref a copied delegate); and `Adw.PreferencesDialog`'s page
   switcher takes arrow keys then space, not a click, in the Xephyr run.
+- **V5 statistics (2026-12-08).** `ui/statistics.vala` and `ui/charts.vala`
+  bring the last big dialog: a summary page whose averages table is a
+  `Gtk.ColumnView` over a `StringList` (the cells read a shared row object), an
+  overview of the activity numbers, one expandable row per statistic for the
+  PB history (built on the first expand and capped at 250), then a charts page
+  with the distribution bars, the single/ao5/ao12 trend, and a 13-week heat
+  map. Under Xephyr with 60 solves over 34 days the table printed
+  `56 of 60 counted · 4 DNFs`, the mean `19.88`, the four standing records with
+  their dates, and the histogram/trend drawing areas at 428×170 and 405×172;
+  the heat map laid out 91 cells across five levels plus 5 future cells, and
+  the same dialog at a 500 px window printed `squeeze` and moved the tabs to a
+  bottom bar with the plot at 378 px wide. `meson test` stays 3/3. Vala
+  friction: a bare array captured by four `bind` closures is freed with the
+  function that built it (the first bind then reads a dead element and
+  `g_object_ref` fails), so the rows live on a `GLib.Object`; `Math.imax` does
+  not exist, so the heat-map cell clamp is an `if`; `%lld` against a `gint64`
+  is a C warning, so axis labels print through `(int)`; and a `Plot` struct
+  built field by field is "possibly unassigned", so it is returned as one
+  initializer. One deliberate difference: Ctrl+T is guarded by a dialog
+  field, so a second press cannot stack a second copy the way the Rust
+  action can.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.

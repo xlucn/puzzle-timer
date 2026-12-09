@@ -107,6 +107,7 @@ namespace PuzzleTimer {
         private TimesList times;
         private SessionManager? manager = null;
         private PreferencesDialog? preferences_dialog = null;
+        private StatisticsDialog? statistics_dialog = null;
         private ScramblePanel panel;
 
         private Adw.OverlaySplitView split;
@@ -343,6 +344,11 @@ namespace PuzzleTimer {
             content = toast_overlay;
 
             // ---- app menu --------------------------------------------------
+            var statistics_section = new GLib.Menu ();
+            statistics_section.append (
+                t0 (MessageKey.MenuStatistics), "app.statistics"
+            );
+
             var application_section = new GLib.Menu ();
             application_section.append (
                 t0 (MessageKey.MenuPreferences), "app.preferences"
@@ -364,6 +370,7 @@ namespace PuzzleTimer {
             );
             window_section.append (t0 (MessageKey.MenuQuit), "app.quit");
             var menu = new GLib.Menu ();
+            menu.append_section (null, statistics_section);
             menu.append_section (null, application_section);
             menu.append_section (null, window_section);
             var menu_button = new Gtk.MenuButton () {
@@ -894,6 +901,20 @@ namespace PuzzleTimer {
             });
         }
 
+        /// The statistics dialog reads the active session once, at open: it is
+        /// modal, so the solves cannot change underneath it.
+        private void open_statistics () {
+            if (statistics_dialog != null) {
+                return;
+            }
+            statistics_dialog = new StatisticsDialog (
+                this, state.active_session ().solves ()
+            );
+            statistics_dialog.closed.connect (() => {
+                statistics_dialog = null;
+            });
+        }
+
         private void confirm_delete_session (string id, string name,
                                              uint solve_count) {
             confirm_session_delete (
@@ -1273,6 +1294,12 @@ namespace PuzzleTimer {
             shortcuts_action.activate.connect (() => open_shortcuts (this));
             app.add_action (shortcuts_action);
 
+            var statistics_action = new GLib.SimpleAction (
+                "statistics", null
+            );
+            statistics_action.activate.connect (() => open_statistics ());
+            app.add_action (statistics_action);
+
             var preferences_action = new GLib.SimpleAction (
                 "preferences", null
             );
@@ -1330,6 +1357,7 @@ namespace PuzzleTimer {
             app.set_accels_for_action (
                 "app.preferences", { "<Control>comma" }
             );
+            app.set_accels_for_action ("app.statistics", { "<Control>t" });
             app.set_accels_for_action (
                 "app.copy-scramble", { "<Control>c" }
             );
