@@ -2247,10 +2247,33 @@ apps can run at once.
   `node_modules/cstimer_module/...`, which does not exist on `main`; it now
   uses `vendor/cstimer_module.js`.
 
-**What still favours Rust.** The 335-test suite and its headless `core/`
+**What still favours Rust.** The 350-test suite and its headless `core/`
 split, the borrow checker over callback-heavy UI and session code, the
 measured V8/Chakra Windows builds, and an already-frozen data format. Vala
 has to beat those on UI friction and package size, not only on the module.
+
+**V7 verdict (2026-12-09).** The Vala tree reaches feature and data parity:
+it runs from the same XDG tree, records and exports the same files, and every
+dialog and adaptive band in the gate above was exercised. On the measured
+hard parts it is the faster loop and the smaller binary — 0.87 MB stripped
+against 1.72 MB, a 5.6 s clean release build against 68 s, 2.0 s for a
+one-file relink against 21.2 s — while startup and the 206-type sweep are
+identical. It also carries less UI plumbing: 13,962 source lines against
+19,777, with 6 signals and 37 delegates in place of roughly 300
+`Rc`/`RefCell`/`with_app` sites, and it writes GLib code without fighting a
+binding layer.
+
+Where Rust still wins: the headless `core` split runs 350 tests in 0.37 s and
+compiles the crate once, with the borrow checker policing the callback graph.
+Vala's delegate-copy and `owned` pitfalls cost real debugging time (all
+recorded above), and valac recompiles the whole tree for one edit. Rust also
+keeps the V8/Chakra Windows builds and the data format's existing tests.
+Vala's remaining gap is adoption, not features: a Windows story, an AUR
+recipe and the M16/M17 cutover.
+
+**Decision: no cutover.** `main` stays Rust; the `vala` branch stays a
+measured reference at full parity. Adopting Vala is a later user call that
+would reopen M16/M17, the Windows build and the cutover version.
 
 ### After M18 — ideas held for the port's exit
 
