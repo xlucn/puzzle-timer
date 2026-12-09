@@ -1942,8 +1942,8 @@ apps can run at once.
   seed parity `7750f9e8e1eaf18540c43a8ec7f6d574`;
 - a real session tree opens, records and quits byte-identical, including the
   250 ms debounce, atomic rename and `*.corrupt-<ms>` quarantine;
-- 215 msgids × English/Chinese catalogs complete, placeholders intact, no
-  bare user-visible literal;
+- 218 msgids × English/Chinese catalogs complete, placeholders intact, no
+  bare user-visible literal (the catalog test landed at V6);
 - every feature in §1 and the M0–M18 blocks: sessions and manager, solve
   list/undo, penalties and inspection/audio, statistics (summary, charts,
   heat map), type picker and options, preferences, shortcuts, About,
@@ -2197,6 +2197,14 @@ apps can run at once.
   the `.Vala` desktop entry and icon locally too, so a `meson install` gives
   the shell a launcher for the comparison build. Recorded as a measurement,
   not a submission: no metainfo, no AppStream, no Flathub.
+- **V6 data round trip (2026-12-09).** A fresh data home recorded one solve in
+  the Rust release, then the Vala release opened the same tree, appended a
+  second solve (id 2) and quit, then Rust opened it again and appended id 3:
+  all three solves survived with their `timeMs`, scramble, type and
+  `createdAtMs`, no file was quarantined and `prefs.json` kept its shape. The
+  Vala solve's `createdAtMs` carried a fractional millisecond
+  (`1796792408669.772`) and Rust read it without complaint, which is the
+  cross-parser case the shared format has to allow.
 - **V6 measured comparison (2026-12-09).** Same machine, same day:
   - code — Vala 51 `src/*.vala` files, 13,962 lines (10,855 code) and 25
     test files, 6,179 lines; Rust 66 `src/*.rs`, 19,777 lines (17,448 code)
