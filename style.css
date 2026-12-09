@@ -108,10 +108,13 @@
 
 /* Calendar heat map: empty days stay a faint card-coloured square, busy days
  * step through the accent colour. The legend reuses the same classes so it
- * cannot drift from the grid. */
+ * cannot drift from the grid. The minimum stays at 8 px because fit_cells
+ * (Rust and Vala) sizes the cells down to ~8 px at the dialog's narrowest
+ * width; a larger CSS minimum would floor the grid — and the whole tab with
+ * it — at a width the dialog cannot give. */
 .heatmap-cell {
-  min-width: 14px;
-  min-height: 14px;
+  min-width: 8px;
+  min-height: 8px;
   border-radius: 3px;
   background-color: alpha(@window_fg_color, 0.1);
 }
