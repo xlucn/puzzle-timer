@@ -635,13 +635,20 @@ namespace PuzzleTimer {
         var label = grid.get_child_at (0, 1);
         var label_width = label == null ? 30 : label.get_width ();
         var gaps = (int) HEATMAP_WEEKS * 3;
-        // The 4 px leaves room for the card's border/padding; without it the
-        // final column can tip the dialog's natural width past its content
-        // width.
-        var size = (width - label_width - gaps - 4)
+        // The subtraction is everything fixed between the grid and the
+        // scrolled tab: the card's border/padding (4 px), the body's 12 px
+        // margins on each side and the charts box's 12 px margins on each
+        // side. A size_request is the cell's minimum and natural width, so
+        // leaving only the 4 px lets the final column tip the dialog's
+        // natural width past its content width, and a minimum above the
+        // allocation floors the whole tab — horizontal scrollbar, width
+        // stuck. The floor stays below the ~8 px a cell gets at the
+        // dialog's narrowest width for the same reason.
+        const int OVERHEAD = 4 + 24 + 24;
+        var size = (width - label_width - gaps - OVERHEAD)
             / (int) HEATMAP_WEEKS;
-        if (size < 14) {
-            size = 14;
+        if (size < 8) {
+            size = 8;
         }
         foreach (var cell in cells) {
             cell.set_size_request (size, size);
