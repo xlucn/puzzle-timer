@@ -55,6 +55,17 @@ locale_vala = configure_file(
   configuration: locale_conf,
 )
 
+# The catalog tests read the checkout's `.po` files as data, so the paths are
+# generated rather than guessed from the build directory.
+po_paths_conf = configuration_data()
+po_paths_conf.set('ROOT_PO_DIR', fs.parent(meson.project_source_root()) / 'po')
+po_paths_conf.set('VALA_PO_DIR', meson.project_source_root() / 'po')
+po_paths_vala = configure_file(
+  input: 'tests/po_paths.vala.in',
+  output: 'po_paths.vala',
+  configuration: po_paths_conf,
+)
+
 # The changelog is embedded: the About dialog parses its release notes and a
 # packaged binary should not depend on a data file for that.
 embed_text = find_program('tools/embed_text.py')

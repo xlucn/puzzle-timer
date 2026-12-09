@@ -15,6 +15,7 @@ int main (string[] args) {
     PuzzleTimer.Tests.add_session_import_tests ();
     PuzzleTimer.Tests.add_layout_tests ();
     PuzzleTimer.Tests.add_i18n_tests ();
+    PuzzleTimer.Tests.add_i18n_catalogs_tests ();
     PuzzleTimer.Tests.add_preferences_tests ();
     PuzzleTimer.Tests.add_timer_tests ();
     PuzzleTimer.Tests.add_json_document_tests ();
