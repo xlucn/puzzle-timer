@@ -1,0 +1,52 @@
+{
+  "app-id": "io.github.xlucn.PuzzleTimer.Vala",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "command": "puzzle-timer-vala",
+  "finish-args": [
+    "--share=ipc",
+    "--socket=fallback-x11",
+    "--socket=wayland",
+    "--device=dri",
+    "--socket=pulseaudio"
+  ],
+  "build-options": {
+    "build-args": ["--share=network"]
+  },
+  "cleanup": [
+    "/include",
+    "/lib/pkgconfig",
+    "/lib/cmake",
+    "/share/gir-1.0",
+    "/share/vala",
+    "/share/aclocal",
+    "/share/man",
+    "/share/doc"
+  ],
+  "modules": [
+    {
+      "name": "puzzle-timer-vala",
+      "buildsystem": "simple",
+      "builddir": true,
+      "build-commands": [
+        "meson setup _build vala --prefix=/app --buildtype=release",
+        "meson compile -C _build",
+        "meson install -C _build"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "../../..",
+          "skip": [
+            ".git",
+            "builddir",
+            "target",
+            ".flatpak-builder",
+            "vala/builddir"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Puzzle Timer (Vala)
+Comment=Speed-cubing timer — the comparison build
+Exec=puzzle-timer-vala
+Icon=io.github.xlucn.PuzzleTimer.Vala
+Terminal=false
+Categories=Game;
+StartupNotify=true
+StartupWMClass=puzzle-timer-vala

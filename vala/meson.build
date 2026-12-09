@@ -77,5 +77,6 @@ changelog_vala = custom_target(
 )
 
 subdir('po')
+subdir('data')
 subdir('src')
 subdir('tests')

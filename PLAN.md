@@ -2184,6 +2184,19 @@ apps can run at once.
   queues a store write for the solves it caches, so quitting straight after an
   import keeps them; the Rust port waits for the session's first edit, which
   drops an import that is never touched again.
+- **V6 Flatpak (2026-12-09).** `vala/packaging/flatpak/` builds the comparison
+  app as `io.github.xlucn.PuzzleTimer.Vala` against `org.gnome.Sdk//51`, which
+  already carries valac 0.56.19 and the whole dependency set (GTK 4.24.1,
+  libadwaita 1.10.0, JSC 2.54.4, json-glib 1.10.8) — no extension and no
+  network build. The module is `simple` because the Meson source root has to
+  be the repo root (the gresource, `CHANGELOG.md` and the shared `po/` sit
+  outside `vala/`), so it runs `meson setup _build vala` directly. The
+  exported binary is 829,976 B stripped against the Rust JSC release's
+  1,982,432 B; `flatpak-builder --run` executes `--check` in the sandbox and
+  prints the same seed parity and 4,469-byte diagram. `vala/data/` installs
+  the `.Vala` desktop entry and icon locally too, so a `meson install` gives
+  the shell a launcher for the comparison build. Recorded as a measurement,
+  not a submission: no metainfo, no AppStream, no Flathub.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.
