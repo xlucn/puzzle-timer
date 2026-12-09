@@ -2301,6 +2301,23 @@ tree under Xephyr, both fixed and A/B-verified:
   `tools/xtest.py` matches titles by substring and both windows are named
   "Puzzle Timer".
 
+**Heatmap follow-up (2026-12-09).** Driving the Charts tab down to 280 px
+showed the width fix above was not the whole story: the tab still carried a
+horizontal scrollbar at the floor width. Two causes, both in `fit_cells`
+(Rust and Vala) and `.heatmap-cell` (shared `style.css`): the 14 px cell
+floor stalled the ratchet before the grid could shrink further, and the
+subtraction covered only the card's 4 px padding, so the grid minimum stayed
+above the tab's allocation. Fixed with an 8 px floor (CSS minimums to match)
+and an `OVERHEAD = 4 + 24 + 24` subtraction for the full fixed chain between
+grid and scrolled tab — card padding plus the body's and charts box's 12 px
+margins on each side. Verified with a temporary instrumented width audit
+(recursive `measure` vs allocation dump, gated on `PT_STATS_DEBUG`, removed
+before commit): at 280 px the heatmap grid measures min 170 against a 228 px
+allocation, the charts viewport min 222 against 280, and the horizontal
+scrollbar allocates 0 — no scrollbar at any width from 280 to 360. The
+`span < 2` month-label guard needed no extension; at 280 the ~52 px slack
+absorbs the 2-column label nudge.
+
 ### After M18 — ideas held for the port's exit
 
 Invariant 10 parks new features until M18 is out, so ideas land here with the
