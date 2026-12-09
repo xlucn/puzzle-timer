@@ -185,14 +185,22 @@ fn averages_group(stats: &SessionStats, solves: &[Solve]) -> adw::PreferencesGro
     let make_column = |title: &str, index: Option<usize>| {
         let factory = gtk::SignalListItemFactory::new();
         {
-            let rows = rows.clone();
+            let kind_column = index.is_none();
             factory.connect_setup(move |_, item| {
                 let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
                     return;
                 };
                 let label = gtk::Label::builder().xalign(0.0).hexpand(true).build();
+                if kind_column {
+                    // Event names are the one unbounded text in the table,
+                    // and an un-ellipsized label's minimum is its full width:
+                    // that minimum is what the ColumnView sums over its
+                    // columns and the dialog floors on. Ellipsizing drops the
+                    // kind column's floor to a few characters and lets long
+                    // names ride the expand room instead.
+                    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                }
                 item.set_child(Some(&label));
-                let _ = &rows;
             });
         }
         {
@@ -665,7 +673,14 @@ fn scroll(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder()
         .vexpand(true)
         .hexpand(true)
-        .hscrollbar_policy(gtk::PolicyType::Never)
+        // AUTOMATIC, not NEVER: a `Never` policy propagates the child's
+        // minimum width, and the tab content's minimum is data-dependent —
+        // the chart y-rail floors on its widest tick and the heatmap on its
+        // fixed grid. Propagated, that floors the whole `AdwToolbarView`
+        // above the dialog's width ("exceeds AdwDialog width" warning at a
+        // narrow window); not propagated, the rare overflow scrolls inside
+        // the tab instead of widening the dialog.
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .child(child)
         .build()
