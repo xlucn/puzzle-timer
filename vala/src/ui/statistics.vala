@@ -170,10 +170,20 @@ namespace PuzzleTimer {
         var factory = new Gtk.SignalListItemFactory ();
         factory.setup.connect ((item) => {
             var list_item = (Gtk.ListItem) item;
-            list_item.child = new Gtk.Label ("") {
+            var label = new Gtk.Label ("") {
                 xalign = 0.0f,
                 hexpand = true,
             };
+            if (index < 0) {
+                // Event names are the one unbounded text in the table, and
+                // an un-ellipsized label's minimum is its full width: that
+                // minimum is what the ColumnView sums over its columns and
+                // the dialog floors on. Ellipsizing drops the kind column's
+                // floor to a few characters and lets long names ride the
+                // expand room instead.
+                label.ellipsize = Pango.EllipsizeMode.END;
+            }
+            list_item.child = label;
         });
         factory.bind.connect ((item) => {
             var list_item = (Gtk.ListItem) item;
@@ -644,7 +654,15 @@ namespace PuzzleTimer {
         return new Gtk.ScrolledWindow () {
             vexpand = true,
             hexpand = true,
-            hscrollbar_policy = Gtk.PolicyType.NEVER,
+            // AUTOMATIC, not NEVER: a `Never` policy propagates the child's
+            // minimum width, and the tab content's minimum is
+            // data-dependent — the chart y-rail floors on its widest tick
+            // and the heatmap on its fixed grid. Propagated, that floors
+            // the whole `AdwToolbarView` above the dialog's width
+            // ("exceeds AdwDialog width" warning at a narrow window); not
+            // propagated, the rare overflow scrolls inside the tab instead
+            // of widening the dialog.
+            hscrollbar_policy = Gtk.PolicyType.AUTOMATIC,
             vscrollbar_policy = Gtk.PolicyType.AUTOMATIC,
             child = child,
         };
