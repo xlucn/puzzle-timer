@@ -2275,6 +2275,32 @@ recipe and the M16/M17 cutover.
 measured reference at full parity. Adopting Vala is a later user call that
 would reopen M16/M17, the Windows build and the cutover version.
 
+**Post-V7 fixes (2026-12-09).** Two defects found while driving the Vala
+tree under Xephyr, both fixed and A/B-verified:
+
+- **The Vala About dialog had no icon** because it asked the icon theme for
+  `APP_ID` — `io.github.xlucn.PuzzleTimer.Vala` — and nothing installs an
+  icon under that name; the installed package ships the base id's
+  `io.github.xlucn.PuzzleTimer.svg`, the same artwork. `lookup_icon` proves
+  it: the base name resolves to a real file, the `.Vala` name falls back to
+  `image-missing` exactly like a nonexistent icon. Fixed with a
+  `Platform.APP_ICON` constant (the base id) that `about.vala` uses; the
+  `.Vala` app id stays for the desktop entry, so both apps still install
+  side by side. No icon search-path workaround.
+- **The statistics dialogs warned `AdwToolbarView … exceeds AdwDialog
+  width` at narrow widths** in both trees (Vala at a 440 px window: 529
+  requested vs 430 available; the old binary emitted 24 warnings, the fixed
+  one none with the dialog open). Fixed in both: ellipsized type-column
+  labels in `averages_group` and the shared `scroll()` helper's hscrollbar
+  policy `Never` → `Automatic`; the 450 px squeeze breakpoint stays.
+- **WM-less finding:** under Xephyr (no WM) an `Adw.Dialog` is embedded
+  into the parent window with no separate X toplevel, yet still maps,
+  presents and measures — the width warnings remain observable, and AT-SPI
+  sees the dialog as a child `dialog` node of the frame, which is how the
+  fix was verified. Synthetic keys must target an explicit window id:
+  `tools/xtest.py` matches titles by substring and both windows are named
+  "Puzzle Timer".
+
 ### After M18 — ideas held for the port's exit
 
 Invariant 10 parks new features until M18 is out, so ideas land here with the
