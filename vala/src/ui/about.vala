@@ -14,7 +14,7 @@ namespace PuzzleTimer {
     public void open_about (Gtk.Widget parent) {
         var dialog = new Adw.AboutDialog () {
             application_name = t0 (MessageKey.AppName),
-            application_icon = APP_ID,
+            application_icon = APP_ICON,
             developer_name = "Lu Xu",
             version = APP_VERSION,
             website = APP_REPOSITORY,

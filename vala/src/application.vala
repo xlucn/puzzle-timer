@@ -2,14 +2,17 @@
 //
 // The application id carries a `.Vala` suffix on purpose: the Rust app keeps
 // `io.github.xlucn.PuzzleTimer`, and the two must be able to run side by side
-// without claiming each other's D-Bus name.
+// without claiming each other's D-Bus name. The id itself lives in
+// `Platform.APP_ID`.
+
+using PuzzleTimer.Platform;
 
 namespace PuzzleTimer {
 
     public class Application : Adw.Application {
         public Application () {
             Object (
-                application_id: "io.github.xlucn.PuzzleTimer.Vala",
+                application_id: APP_ID,
                 flags: GLib.ApplicationFlags.DEFAULT_FLAGS
             );
         }

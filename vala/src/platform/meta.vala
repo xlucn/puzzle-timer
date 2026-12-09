@@ -8,10 +8,16 @@
 
 namespace PuzzleTimer.Platform {
 
-    /// The application id; the desktop file and icon names derive from it.
-    /// The `.Vala` suffix keeps the comparison build from colliding with the
-    /// Rust app, so both can run at once.
+    /// The application id; the desktop file and the launcher icon name derive
+    /// from it. The `.Vala` suffix keeps the comparison build from colliding
+    /// with the Rust app, so both can run at once.
     public const string APP_ID = "io.github.xlucn.PuzzleTimer.Vala";
+
+    /// The icon name the app icon ships under. The suffix on `APP_ID` is a
+    /// D-Bus and launcher name; the icon itself is installed under the shared
+    /// id by the main package, so the About dialog looks it up there rather
+    /// than under a name nothing installs.
+    public const string APP_ICON = "io.github.xlucn.PuzzleTimer";
 
     /// The released version from `vala/meson.build`, never a literal.
     public const string RELEASE_VERSION = VERSION;
