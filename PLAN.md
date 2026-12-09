@@ -2017,7 +2017,7 @@ apps can run at once.
 6. **V5 — UI features.** `ColumnView` list and factories, editors, session
    manager with drag reorder, statistics tabs/charts/heat map, preferences,
    shortcuts, About, import/export dialogs.
-   **Landed so far (2026-12-08)** — the solve list is a `Gtk.ColumnView` over
+   **Landed 2026-12-09** — the solve list is a `Gtk.ColumnView` over
    a `Gtk.StringList` of ids with `#`, time, ao5 and ao12, a selection footer
    (Edit, Delete) and the same undo toast as Rust; the editor is one
    `Adw.Dialog` for grade and comment, with DNF shown as `DNF(12.34)` and a
@@ -2036,7 +2036,9 @@ apps can run at once.
    licence from `platform::meta` and renders the release notes from the
    embedded changelog. The preferences dialog writes each timer, appearance
    and scramble row straight through `AppState` and applies it to the running
-   window. Statistics and import/export remain.
+   window, and the statistics dialog (summary table, activity card, PB
+   history, distribution, trend and heat map) and the Data menu's import and
+   export are wired. V5 is complete.
 7. **V6 — parity and packaging.** The gate above, the data round-trip, live
    checkpoints, i18n completeness, AUR/Flatpak builds as measurements, and the
    measured comparison the original M19 asked for (LOC, build/deps, binary
