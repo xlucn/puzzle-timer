@@ -2197,6 +2197,14 @@ apps can run at once.
   the `.Vala` desktop entry and icon locally too, so a `meson install` gives
   the shell a launcher for the comparison build. Recorded as a measurement,
   not a submission: no metainfo, no AppStream, no Flathub.
+- **V6 AUR (2026-12-09).** `makepkg` is Arch-only and is not installed here,
+  so the AUR half of the packaging gate was measured through the step the
+  recipe runs: a `meson setup ... --prefix=/usr`/`compile`/`install` into a
+  `DESTDIR`, which placed the binary, the desktop entry, the `.Vala` icon and
+  the catalog exactly as the Rust recipe does. A Vala recipe is the Rust one
+  with `vala` added to `makedepends` and `meson setup build vala`; writing and
+  submitting it is adoption work (M16), not comparison work. Flatpak is built
+  and run; AUR is recipe-equivalent only.
 - **V6 data round trip (2026-12-09).** A fresh data home recorded one solve in
   the Rust release, then the Vala release opened the same tree, appended a
   second solve (id 2) and quit, then Rust opened it again and appended id 3:
@@ -2223,7 +2231,9 @@ apps can run at once.
   - 206-type sweep — 8.41 s Vala, 8.38 s Rust, both `206/206`, 177 images:
     the same engine, so no difference was expected.
   - dependencies — 6 pkg-config libraries against 8 direct crates plus their
-    tree; Vala takes `json-glib` where Rust takes `serde_json`.
+    tree. Vala calls `json-glib` where Rust calls `serde_json`, so a distro
+    package adds one build dependency, but `ldd` on the two binaries lists the
+    same shared libraries: the GTK stack already pulls json-glib in.
   - callback plumbing — 6 `signal` and 37 `delegate` declarations in Vala
     against 93 `RefCell`, 98 `Rc::clone`, 48 `Rc::new`, 99 `borrow_mut()` and
     53 `with_app` sites in Rust.
