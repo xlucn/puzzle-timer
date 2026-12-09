@@ -2197,6 +2197,28 @@ apps can run at once.
   the `.Vala` desktop entry and icon locally too, so a `meson install` gives
   the shell a launcher for the comparison build. Recorded as a measurement,
   not a submission: no metainfo, no AppStream, no Flathub.
+- **V6 measured comparison (2026-12-09).** Same machine, same day:
+  - code — Vala 51 `src/*.vala` files, 13,962 lines (10,855 code) and 25
+    test files, 6,179 lines; Rust 66 `src/*.rs`, 19,777 lines (17,448 code)
+    and 4 integration files, 424 lines, with unit tests inline (tokei).
+  - tests — Rust 350 `cargo test` cases in 0.37 s warm; Vala 331
+    `GLib.Test` cases plus two Meson gates (round trip, sweep hash) in 8.7 s,
+    of which the sweep is 8.5 s and the whole core suite 0.35 s.
+  - build — clean release 5.6 s (Vala; 60 s of CPU across cores) against
+    68 s (Rust with a fresh `CARGO_TARGET_DIR`, `--locked`); one UI file
+    edited and relinked 2.0 s against 21.2 s.
+  - size — 867,896 B stripped (Vala local release; 829,976 B from the
+    Flatpak export) against 1,724,032 B (Rust release, `strip = "symbols"`,
+    down from the 1,982,432 B recorded on 2026-11-14).
+  - startup to a mapped window under Xephyr with an empty data home, five
+    runs each — 146–149 ms Vala, 136–150 ms Rust.
+  - 206-type sweep — 8.41 s Vala, 8.38 s Rust, both `206/206`, 177 images:
+    the same engine, so no difference was expected.
+  - dependencies — 6 pkg-config libraries against 8 direct crates plus their
+    tree; Vala takes `json-glib` where Rust takes `serde_json`.
+  - callback plumbing — 6 `signal` and 37 `delegate` declarations in Vala
+    against 93 `RefCell`, 98 `Rc::clone`, 48 `Rc::new`, 99 `borrow_mut()` and
+    53 `with_app` sites in Rust.
 - `probe-vala --api` with `vendor/cstimer_module.js` reports seed parity
   identical and `OK=206 images=177 no-image=29 failures=0`; the bundle
   evaluates in ~17 ms.
