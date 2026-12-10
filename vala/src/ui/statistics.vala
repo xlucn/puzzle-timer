@@ -500,8 +500,8 @@ namespace PuzzleTimer {
 
         // Row 0 carries month names, rows 1..7 the Monday-first weekday labels
         // on the left and one cell per day. A month label spans every week of
-        // its month: a one-column label is wider than a 14 px cell and would
-        // stretch that column.
+        // its month: a one-column label is wider than a floor-sized cell and
+        // would stretch that column.
         uint[] month_starts = {};
         int previous_month = -1;
         for (uint column = 0; column < map.weeks.length; column++) {
@@ -579,10 +579,44 @@ namespace PuzzleTimer {
         }
 
         // A day cell grows into the width it is given instead of leaving the
-        // extra space between columns. The size comes from the allocated grid:
-        // the week cells share the width left by the weekday rail and the gaps.
-        grid.map.connect (() => fit_cells (grid, cells));
-        grid.notify["width"].connect (() => fit_cells (grid, cells));
+        // extra space between columns. The page width the grid lives in comes
+        // from the tab's horizontal adjustment: it is the only reliable
+        // resize signal. `Gtk.Widget` has no `width` property to notify on,
+        // and the grid's own allocation freezes the moment its minimum
+        // exceeds the page.
+        var connected = false;
+        var pending = false;
+        grid.map.connect (() => {
+            var scroller = grid.get_ancestor (typeof (Gtk.ScrolledWindow))
+                as Gtk.ScrolledWindow;
+            if (scroller == null) {
+                return;
+            }
+            if (!connected) {
+                connected = true;
+                scroller.get_hadjustment ().changed.connect (() => {
+                    // The adjustment changes while the viewport allocates its
+                    // child; a size request set in that pass does not schedule
+                    // a new layout, so the viewport would keep the old, wider
+                    // allocation and its scrollbar. Defer to idle and coalesce
+                    // the burst a resize produces.
+                    if (pending) {
+                        return;
+                    }
+                    pending = true;
+                    Idle.add (() => {
+                        pending = false;
+                        fit_cells (
+                            grid,
+                            (int) scroller.get_hadjustment ().page_size,
+                            cells
+                        );
+                        return Source.REMOVE;
+                    });
+                });
+            }
+            fit_cells (grid, (int) scroller.get_hadjustment ().page_size, cells);
+        });
 
         var legend = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) {
             halign = Gtk.Align.CENTER,
@@ -627,25 +661,23 @@ namespace PuzzleTimer {
         return group;
     }
 
-    private void fit_cells (Gtk.Grid grid, Gtk.Widget[] cells) {
-        var width = grid.get_width ();
-        if (width <= 0) {
+    private void fit_cells (Gtk.Grid grid, int page_width,
+                            Gtk.Widget[] cells) {
+        if (page_width <= 0) {
             return;
         }
         var label = grid.get_child_at (0, 1);
         var label_width = label == null ? 30 : label.get_width ();
         var gaps = (int) HEATMAP_WEEKS * 3;
-        // The subtraction is everything fixed between the grid and the
-        // scrolled tab: the card's border/padding (4 px), the body's 12 px
-        // margins on each side and the charts box's 12 px margins on each
-        // side. A size_request is the cell's minimum and natural width, so
-        // leaving only the 4 px lets the final column tip the dialog's
-        // natural width past its content width, and a minimum above the
-        // allocation floors the whole tab — horizontal scrollbar, width
-        // stuck. The floor stays below the ~8 px a cell gets at the
-        // dialog's narrowest width for the same reason.
+        // The subtraction is everything fixed between the page and the grid:
+        // the card's border/padding (4 px), the body's 12 px margins on each
+        // side and the charts box's 12 px margins on each side. The extra 8 px
+        // absorbs a two-column month label that outgrows two floor-sized
+        // cells in some locale; the cells themselves stretch into whatever is
+        // left over, so only a minimum can overflow.
         const int OVERHEAD = 4 + 24 + 24;
-        var size = (width - label_width - gaps - OVERHEAD)
+        const int MONTH_SLACK = 8;
+        var size = (page_width - label_width - gaps - OVERHEAD - MONTH_SLACK)
             / (int) HEATMAP_WEEKS;
         if (size < 8) {
             size = 8;
