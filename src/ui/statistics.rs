@@ -495,8 +495,8 @@ fn heatmap_section(days: &Activity, now: f64) -> Option<adw::PreferencesGroup> {
 
     // Row 0 carries month names, rows 1..7 the Monday-first weekday labels on
     // the left and one cell per day. A month label spans every week of its
-    // month: a one-column label is wider than a 14 px cell and would stretch
-    // that column.
+    // month: a one-column label is wider than a floor-sized cell and would
+    // stretch that column.
     let mut month_starts: Vec<usize> = Vec::new();
     let mut previous_month = -1;
     for (column, week) in map.weeks.iter().enumerate() {
@@ -575,23 +575,56 @@ fn heatmap_section(days: &Activity, now: f64) -> Option<adw::PreferencesGroup> {
     }
 
     // A day cell grows into the width it is given instead of leaving the extra
-    // space between columns. The size comes from the allocated grid: the week
-    // cells share the width left by the weekday rail and the gaps.
+    // space between columns. The page width the grid lives in comes from the
+    // tab's horizontal adjustment: it is the only reliable resize signal.
+    // `Gtk.Widget` has no `width` property to notify on, and the grid's own
+    // allocation freezes the moment its minimum exceeds the page.
     let cell_size = std::rc::Rc::new(std::cell::Cell::new(0));
+    let pending = std::rc::Rc::new(std::cell::Cell::new(false));
     {
-        let grid = grid.clone();
         let cells = cells.clone();
         let cell_size = std::rc::Rc::clone(&cell_size);
+        let pending = std::rc::Rc::clone(&pending);
+        let connected = std::rc::Rc::new(std::cell::Cell::new(false));
         grid.connect_map(move |grid| {
-            fit_cells(grid, &cells, &cell_size);
-        });
-    }
-    {
-        let grid = grid.clone();
-        let cells = cells.clone();
-        let cell_size = std::rc::Rc::clone(&cell_size);
-        grid.connect_notify_local(Some("width"), move |grid, _| {
-            fit_cells(grid, &cells, &cell_size);
+            let Some(scroller) = grid
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .and_downcast::<gtk::ScrolledWindow>()
+            else {
+                return;
+            };
+            if !connected.get() {
+                connected.set(true);
+                let grid = grid.clone();
+                let cells = cells.clone();
+                let cell_size = std::rc::Rc::clone(&cell_size);
+                let pending = std::rc::Rc::clone(&pending);
+                scroller.hadjustment().connect_changed(move |adjustment| {
+                    // The adjustment changes while the viewport allocates its
+                    // child; a size request set in that pass does not schedule
+                    // a new layout, so the viewport would keep the old, wider
+                    // allocation and its scrollbar. Defer to idle and coalesce
+                    // the burst a resize produces.
+                    if pending.replace(true) {
+                        return;
+                    }
+                    let adjustment = adjustment.clone();
+                    let grid = grid.clone();
+                    let cells = cells.clone();
+                    let cell_size = std::rc::Rc::clone(&cell_size);
+                    let pending = std::rc::Rc::clone(&pending);
+                    glib::idle_add_local_once(move || {
+                        pending.set(false);
+                        fit_cells(adjustment.page_size() as i32, &grid, &cells, &cell_size);
+                    });
+                });
+            }
+            fit_cells(
+                scroller.hadjustment().page_size() as i32,
+                grid,
+                &cells,
+                &cell_size,
+            );
         });
     }
 
@@ -648,23 +681,33 @@ fn heatmap_section(days: &Activity, now: f64) -> Option<adw::PreferencesGroup> {
     Some(group)
 }
 
-fn fit_cells(grid: &gtk::Grid, cells: &[gtk::Box], cell_size: &std::cell::Cell<i32>) {
-    let width = grid.width();
-    if width <= 0 {
+/// Sizes the heatmap cells so the grid never exceeds the tab's page width.
+///
+/// A cell's size request is the grid's minimum, and a minimum above the page
+/// makes the whole tab scroll horizontally. The width therefore comes from
+/// the scrolled tab's adjustment — the viewport width — never from the grid's
+/// own allocation, which freezes as soon as its minimum exceeds the page.
+fn fit_cells(
+    page_width: i32,
+    grid: &gtk::Grid,
+    cells: &[gtk::Box],
+    cell_size: &std::cell::Cell<i32>,
+) {
+    if page_width <= 0 {
         return;
     }
     let label_width = grid.child_at(0, 1).map(|child| child.width()).unwrap_or(30);
     let gaps = (HEATMAP_WEEKS * 3) as i32;
-    // The subtraction is everything fixed between the grid and the scrolled
-    // tab: the card's border/padding (4 px), the body's 12 px margins on
-    // each side and the charts box's 12 px margins on each side. A
-    // size_request is the cell's minimum and natural width, so leaving only
-    // the 4 px lets the final column tip the dialog's natural width past its
-    // content width, and a minimum above the allocation floors the whole
-    // tab — horizontal scrollbar, width stuck. The floor stays below the
-    // ~8 px a cell gets at the dialog's narrowest width for the same reason.
+    // The subtraction is everything fixed between the page and the grid: the
+    // card's border/padding (4 px), the body's 12 px margins on each side and
+    // the charts box's 12 px margins on each side. The extra 8 px absorbs a
+    // two-column month label that outgrows two floor-sized cells in some
+    // locale; the cells themselves stretch into whatever is left over, so
+    // only a minimum can overflow.
     const OVERHEAD: i32 = 4 + 24 + 24;
-    let size = ((width - label_width - gaps - OVERHEAD) / HEATMAP_WEEKS as i32).max(8);
+    const MONTH_SLACK: i32 = 8;
+    let size =
+        ((page_width - label_width - gaps - OVERHEAD - MONTH_SLACK) / HEATMAP_WEEKS as i32).max(8);
     if size == cell_size.get() {
         return;
     }
