@@ -2350,6 +2350,41 @@ arrays. The screenshot matches Rust bar for bar, and both charts still draw
 at a 290 px dialog. This is the same "delegate-copy and `owned`" pitfall
 recorded above, now with a concrete symptom and diagnosis.
 
+**Performance and size, Rust vs Vala (2026-12-10).** Release builds of both
+trees on the same machine, measured under Xephyr `:99` with software rendering
+(llvmpipe through GTK's GL renderer, 16 threads; `GSK_RENDERER=cairo` did not
+take effect), warm page cache, active session `4x4` (219 solves). Medians of
+7 runs; the stats dialog is 20 D-Bus `statistics` activations per app in one
+process, first two discarded. Vala sizes are stripped by hand because the
+Meson release build does not strip.
+
+| | Rust | Vala |
+| --- | --- | --- |
+| executable, stripped | 1.65 MiB | 0.83 MiB (0.72 MiB with `b_lto`) |
+| executable, unstripped | (profile strips) | 0.97 MiB |
+| `size` text segment | 1.60 MiB | 0.80 MiB |
+| window visible after launch | 201 ms | 197 ms |
+| settled PSS / RSS | 225 / 311 MiB | 227 / 313 MiB |
+| threads / idle CPU | 55 / 0% | 54 / 0% |
+| `statistics` dialog open | 13.5 ms | 16.3 ms |
+| 206-type scramble sweep | 8.5–9.0 s | 8.5–9.0 s |
+| clean app-only release build | 69 s, 432 MB target dir | 3.8 s + 0.7 s setup, 7.1 MB |
+| incremental, one UI file | 20.2 s | 1.4 s |
+
+Both binaries link exactly the same 117 shared libraries (146 MiB on disk,
+JavaScriptCore 38 MiB and GTK 12 MiB among them) and embed the same 256 KB
+`cstimer_module` bundle, so the executable delta is Rust's standard library
+and monomorphised gtk-rs glue against valac's thin C calls. Runtime is a
+wash: startup, settled memory and scramble generation are indistinguishable,
+and the only repeatable Rust edge is statistics-dialog construction, a few
+milliseconds over 219 solves (13.5 vs 16.3 ms). Software rendering dominates
+the absolute memory figures — peak RSS is ~1.4 GiB during first paint in both
+apps because llvmpipe paints with every core — so treat 225 MiB PSS as this
+environment's number, not a GPU session's. Vala's wins are size (~2× smaller
+stripped, ~2.3× against the LTO build) and rebuild latency (~15× on a one-file
+edit, at the cost of the delegate/`owned` pitfalls above). Build-directory
+size is not like for like: Cargo's 432 MB includes every compiled dependency.
+
 ### After M18 — ideas held for the port's exit
 
 Invariant 10 parks new features until M18 is out, so ideas land here with the
