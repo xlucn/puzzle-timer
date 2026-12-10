@@ -12,9 +12,19 @@ using PuzzleTimer.Core;
 namespace PuzzleTimer {
 
     public void open_about (Gtk.Widget parent) {
+        // This package's launcher entry and icon carry the `.Vala` id; the
+        // shared icon belongs to the main package. A build-tree run has
+        // neither installed, so prefer the package's own name when the theme
+        // resolves it and fall back to the shared one (same artwork).
+        var icon = APP_ICON;
+        var display = Gdk.Display.get_default ();
+        if (display != null
+                && Gtk.IconTheme.get_for_display (display).has_icon (APP_ID)) {
+            icon = APP_ID;
+        }
         var dialog = new Adw.AboutDialog () {
             application_name = t0 (MessageKey.AppName),
-            application_icon = APP_ICON,
+            application_icon = icon,
             developer_name = "Lu Xu",
             version = APP_VERSION,
             website = APP_REPOSITORY,
