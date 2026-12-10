@@ -2318,6 +2318,24 @@ scrollbar allocates 0 — no scrollbar at any width from 280 to 360. The
 `span < 2` month-label guard needed no extension; at 280 the ~52 px slack
 absorbs the 2-column label nudge.
 
+**Heatmap fit, corrected (2026-12-10).** The paragraph above overstated the
+result: a sweep that steps widths in order hides the bug behind the previous
+fit. Driven straight down to 310, 290 and 280, the Charts tab still carried a
+339 px content against a 280–310 px page. The real cause was the resize hook
+itself: `Gtk.Widget` has no `width` property, so `notify::width` never fired
+and `fit_cells` ran exactly once, at map. It also measured the grid's own
+allocation, which stops changing as soon as the grid's minimum exceeds the
+page — the one case the fit exists for. The fit now takes `page_size` from
+the scrolled tab's horizontal `GtkAdjustment`, whose `changed` signal is the
+real resize signal, and defers the size requests to an idle because a request
+made inside the viewport's allocation pass does not schedule another layout.
+An 8 px slack was added for a two-column month label. Verified the same way
+over 280→1280 px including direct 480→280 and 470→280 jumps: `upper ==
+page_size` at every settled width, grid min 222 against 228 at 280, and no
+`AdwToolbarView … exceeds AdwDialog width` line. Rust and Vala agree
+cell-for-cell. The earlier audit's "no scrollbar at any width" was an artifact
+of stepping through intermediate widths.
+
 ### After M18 — ideas held for the port's exit
 
 Invariant 10 parks new features until M18 is out, so ideas land here with the
