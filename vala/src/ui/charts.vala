@@ -75,8 +75,17 @@ namespace PuzzleTimer {
 
     private Gtk.Widget chart_frame (string name, string[] tick_labels,
                                     double[] tick_ys, string[] x_labels,
-                                    ChartDraw draw) {
+                                    owned ChartDraw draw) {
         var plot_height = (double) CHART_HEIGHT - PADDING_TOP - PADDING_BOTTOM;
+
+        // A Vala closure captures an *unowned* array by pointer, and the draw
+        // callback runs long after this function returns, when the caller's
+        // array is gone: the grid lines then read zeros. Copy it into a local
+        // the closure owns.
+        double[] ticks = {};
+        foreach (var tick in tick_ys) {
+            ticks += tick;
+        }
 
         // The rail is only as wide as the widest value it holds: counts stay
         // narrow, times get the room their digits need. Measure before
@@ -132,7 +141,7 @@ namespace PuzzleTimer {
 
             cr.set_line_width (1.0);
             set_source (cr, 0.5, 0.5, 0.5, 0.18);
-            foreach (var y in tick_ys) {
+            foreach (var y in ticks) {
                 var pixel = plot.top + (1.0 - y) * height_px;
                 cr.move_to (plot.left, pixel);
                 cr.line_to (plot.right, pixel);
@@ -208,28 +217,25 @@ namespace PuzzleTimer {
             ),
         };
 
-        double[] starts = {};
-        uint[] counts = {};
-        foreach (var bin in histogram.bins) {
-            starts += bin.start_ms;
-            counts += bin.count;
-        }
-
+        // The draw callback reads the bins from the `Histogram` object it
+        // captures, not from arrays built here: a Vala closure does not keep an
+        // unowned array alive, and the callback runs after this function
+        // returns.
         return chart_frame (
             "histogram-chart", {}, {}, x_labels,
             (cr, plot) => {
                 var plot_width = plot.right - plot.left;
                 var plot_height = plot.bottom - plot.top;
-                var slot = plot_width / (double) starts.length;
+                var slot = plot_width / (double) histogram.bins.length;
                 var bar_width = Math.fmax (slot - 2.0, 1.0);
 
                 set_source (cr, 0.21, 0.52, 0.89, 0.8);
-                for (uint index = 0; index < counts.length; index++) {
-                    if (counts[index] == 0) {
+                for (uint index = 0; index < histogram.bins.length; index++) {
+                    var count = histogram.bins[index].count;
+                    if (count == 0) {
                         continue;
                     }
-                    var bar_height =
-                        ((double) counts[index] / scale) * plot_height;
+                    var bar_height = ((double) count / scale) * plot_height;
                     cr.rectangle (
                         plot.left + (double) index * slot + 1.0,
                         plot.bottom - bar_height,
@@ -258,8 +264,9 @@ namespace PuzzleTimer {
             x_labels = { "1", "", "%u".printf (trend.count) };
         }
 
-        var series = trend.series;
-
+        // Read the series from the `Trend` object inside the callback: Vala
+        // closures do not extend the life of an unowned array, and `series`
+        // would be freed with this function.
         var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
         root.append (chart_frame (
             "trend-chart", tick_labels, tick_ys, x_labels,
@@ -267,7 +274,7 @@ namespace PuzzleTimer {
                 var plot_width = plot.right - plot.left;
                 var plot_height = plot.bottom - plot.top;
 
-                foreach (var line in series) {
+                foreach (var line in trend.series) {
                     if (line.points.length == 0) {
                         continue;
                     }
