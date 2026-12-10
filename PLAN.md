@@ -2336,6 +2336,20 @@ page_size` at every settled width, grid min 222 against 228 at 280, and no
 cell-for-cell. The earlier audit's "no scrollbar at any width" was an artifact
 of stepping through intermediate widths.
 
+**Vala charts drew nothing (2026-12-10).** The histogram and trend cards in
+the Vala build were blank although their `Gtk.DrawingArea` draw callbacks ran.
+Two ownership mistakes in `vala/src/ui/charts.vala`, both invisible in Rust:
+`chart_frame` took the `ChartDraw` delegate *unowned*, so Vala freed the
+closure — and the scalars it captured (`scale` came back as 0.00) — as soon
+as the building function returned; and the callbacks captured local or
+parameter arrays (`counts`, `series`, `tick_ys`) by pointer, which Vala frees
+with the function, so the tick ys read 0 and the bar loop read garbage. Fixed
+with an `owned ChartDraw`, a copied tick array, and reading the bins and
+series from the captured `Histogram`/`Trend` objects instead of transient
+arrays. The screenshot matches Rust bar for bar, and both charts still draw
+at a 290 px dialog. This is the same "delegate-copy and `owned`" pitfall
+recorded above, now with a concrete symptom and diagnosis.
+
 ### After M18 — ideas held for the port's exit
 
 Invariant 10 parks new features until M18 is out, so ideas land here with the
