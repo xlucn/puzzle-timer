@@ -795,7 +795,10 @@ is name-only for the same reason.
     with a stopwatch over the bottom-right. The previous brief ruled out a
     timer element to protect the silhouette; the author's own drawing
     overrides that, and the symbolic variant carries the shape at 16 px
-    rather than depending on the full-colour file.
+    rather than depending on the full-colour file. **Refreshed 2026-12-11**
+    with a larger clock face and a thicker ring, same tile artwork: the
+    hicolor rasters (16–256 px), the header icon list and the Windows
+    `packaging/windows/puzzle-timer.ico` were regenerated from it.
   - **Icon name is the app id (since 2026-11-19)**: `Icon=`, both SVGs, the
     About dialog's `application_icon` and the window all carry
     `io.github.xlucn.PuzzleTimer`. The shorter `puzzle-timer` name survived
