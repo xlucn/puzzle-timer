@@ -205,8 +205,10 @@ struct App {
 
     feed: RefCell<ScrambleFeed>,
     worker: RefCell<ScrambleWorker>,
-    /// The scrambles whose diagram we have, keyed by the scramble text.
-    images: RefCell<std::collections::HashMap<String, String>>,
+    /// The scrambles whose diagram we have, newest first, keyed by the
+    /// scramble text. Always fetched, so it stays bounded: only the current
+    /// and the warm scramble can be on screen.
+    images: RefCell<std::collections::VecDeque<(String, String)>>,
     scramble_type: RefCell<String>,
     scramble_length: Cell<u32>,
     fast_scramble: Cell<bool>,

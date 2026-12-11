@@ -284,7 +284,7 @@ pub fn build_window(application: &adw::Application) {
         toast_overlay: toast_overlay.clone(),
         feed: RefCell::new(feed),
         worker: RefCell::new(worker),
-        images: RefCell::new(std::collections::HashMap::new()),
+        images: RefCell::new(std::collections::VecDeque::new()),
         scramble_type: RefCell::new(SCRAMBLE_DEFAULT_TYPE.to_string()),
         scramble_length: Cell::new(scramble_length(SCRAMBLE_DEFAULT_TYPE)),
         fast_scramble: Cell::new(false),

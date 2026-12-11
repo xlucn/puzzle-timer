@@ -1,5 +1,9 @@
 use super::*;
 
+/// How many scrambles keep their diagram. Only the current and the warm one
+/// can be on screen, and v0.3.0 bounded the same cache at 16.
+const IMAGE_CACHE_LEN: usize = 16;
+
 impl App {
     pub(super) fn dispatch(&self, request: Option<ScrambleRequest>) {
         let Some(request) = request else {
@@ -24,10 +28,13 @@ impl App {
         // The diagram is always cached; the preference only decides whether
         // it is drawn, so toggling it never needs a new scramble.
         let image = if self.preferences.borrow().scramble_image {
-            state
-                .scramble
-                .as_ref()
-                .and_then(|text| self.images.borrow().get(text).cloned())
+            state.scramble.as_ref().and_then(|text| {
+                self.images
+                    .borrow()
+                    .iter()
+                    .find(|(cached, _)| cached == text)
+                    .map(|(_, image)| image.clone())
+            })
         } else {
             None
         };
@@ -47,9 +54,7 @@ impl App {
         let text = result.as_ref().map(|payload| payload.scramble.clone());
         if let Ok(payload) = &result {
             if let Some(image) = &payload.image {
-                self.images
-                    .borrow_mut()
-                    .insert(payload.scramble.clone(), image.clone());
+                self.remember_image(&payload.scramble, image);
             }
         }
         let warm =
@@ -58,6 +63,18 @@ impl App {
                 .settle(seq, &type_id, text.map_err(|error| error.clone()));
         self.render_feed();
         self.dispatch(warm);
+    }
+
+    /// Keep a scramble's diagram, newest first. A session can hold thousands
+    /// of solves and every scramble now arrives with its SVG, so the cache has
+    /// to shed the ones that can no longer be on screen.
+    fn remember_image(&self, scramble: &str, image: &str) {
+        let mut images = self.images.borrow_mut();
+        if let Some(position) = images.iter().position(|(text, _)| text == scramble) {
+            images.remove(position);
+        }
+        images.push_front((scramble.to_string(), image.to_string()));
+        images.truncate(IMAGE_CACHE_LEN);
     }
 
     pub(super) fn start_scramble(&self) {
