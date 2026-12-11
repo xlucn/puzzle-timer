@@ -11,17 +11,26 @@ impl App {
             type_id: request.type_id,
             length: request.length,
             pre_scramble: prefs.pre_scramble.clone(),
-            with_image: prefs.scramble_image,
+            // Always fetch the diagram, as v0.3.0 did: the preference only
+            // gates its display, so the header toggle can show it without a
+            // fresh scramble to draw.
+            with_image: true,
             fast: self.fast_scramble.get(),
         });
     }
 
     pub(super) fn render_feed(&self) {
         let state = self.feed.borrow().state();
-        let image = state
-            .scramble
-            .as_ref()
-            .and_then(|text| self.images.borrow().get(text).cloned());
+        // The diagram is always cached; the preference only decides whether
+        // it is drawn, so toggling it never needs a new scramble.
+        let image = if self.preferences.borrow().scramble_image {
+            state
+                .scramble
+                .as_ref()
+                .and_then(|text| self.images.borrow().get(text).cloned())
+        } else {
+            None
+        };
         self.panel.render(
             state.scramble.as_deref(),
             state.error.as_deref(),
@@ -70,7 +79,9 @@ impl App {
         }
         self.state
             .set_preferences(self.preferences.borrow().clone());
-        self.refresh_scramble();
+        // Show or hide the diagram for the scramble already on screen; the
+        // toggle is not a request for a different scramble.
+        self.render_feed();
     }
 
     pub(super) fn set_type(&self, type_id: &str) {
