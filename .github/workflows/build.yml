@@ -274,6 +274,16 @@ jobs:
           Copy-Item 'target\x86_64-pc-windows-msvc\release\puzzle-timer-launcher.exe' (Join-Path $stage 'Puzzle Timer.exe')
           Copy-Item 'target\x86_64-pc-windows-msvc\release\puzzle-timer.exe' $bin
 
+          # A Rust executable carries no icon unless the build embeds one, and
+          # without it Explorer and the taskbar draw the generic application
+          # icon. ExtractIconEx with index -1 and count 0 counts a file's icons.
+          Add-Type -Namespace Win32 -Name Shell -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint count);'
+          foreach ($exe in @((Join-Path $stage 'Puzzle Timer.exe'), (Join-Path $bin 'puzzle-timer.exe'))) {
+            if ([Win32.Shell]::ExtractIconEx($exe, -1, $null, $null, 0) -lt 1) {
+              throw "The executable has no icon resource: $exe"
+            }
+          }
+
           # Only the DLLs the app actually loads. gvsbuild's bin is 120 MB and
           # most of it is tooling: librsvg, protobuf, the C++ bindings, the
           # gettext tools. packaging/windows/runtime-dlls.txt is the measured
