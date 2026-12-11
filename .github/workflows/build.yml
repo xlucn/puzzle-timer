@@ -318,6 +318,7 @@ jobs:
 
           foreach ($icon in @(
             'share\icons\hicolor\scalable\apps\io.github.xlucn.PuzzleTimer.svg',
+            'share\icons\hicolor\32x32\apps\io.github.xlucn.PuzzleTimer.png',
             'share\icons\hicolor\symbolic\apps\io.github.xlucn.PuzzleTimer-symbolic.svg',
             'share\icons\hicolor\scalable\actions\view-list-ordered-symbolic.svg'
           )) {

@@ -545,7 +545,46 @@ pub fn build_window(application: &adw::Application) {
     }
 
     window.present();
+    set_window_icon(&window);
 }
+
+/// Gives the toplevel an explicit icon list from a raster we embed ourselves.
+///
+/// The desktop entry and the icon theme are enough for a Linux shell, and X11
+/// and the Win32 backend both turn this list into their own window icon
+/// (`_NET_WM_ICON` and `WM_SETICON`); Wayland ignores it and uses the app id.
+/// Windows needs it: the taskbar otherwise falls back to the window class icon,
+/// which GDK loads from the executable's icon resource — and a Rust executable
+/// carries none. The raster is embedded rather than loaded from the theme so
+/// the icon cannot depend on where the theme is installed.
+fn set_window_icon(window: &adw::ApplicationWindow) {
+    let Some(surface) = window.surface() else {
+        return;
+    };
+    let Some(toplevel) = surface.downcast_ref::<gtk::gdk::Toplevel>() else {
+        return;
+    };
+    let mut textures = Vec::new();
+    for png in WINDOW_ICONS {
+        let bytes = glib::Bytes::from_static(png);
+        if let Ok(texture) = gtk::gdk::Texture::from_bytes(&bytes) {
+            textures.push(texture);
+        }
+    }
+    toplevel.set_icon_list(&textures);
+}
+
+/// The rasters the toplevel offers. X11 refuses an icon larger than its
+/// selection limit (which is why 256 px is not in the list), and the Win32
+/// backend picks the nearest for `ICON_BIG` and `ICON_SMALL`, so the common
+/// Windows scales are present at their exact size.
+const WINDOW_ICONS: [&[u8]; 5] = [
+    include_bytes!("../../data/icons/hicolor/16x16/apps/io.github.xlucn.PuzzleTimer.png"),
+    include_bytes!("../../data/icons/hicolor/32x32/apps/io.github.xlucn.PuzzleTimer.png"),
+    include_bytes!("../../data/icons/hicolor/48x48/apps/io.github.xlucn.PuzzleTimer.png"),
+    include_bytes!("../../data/icons/hicolor/64x64/apps/io.github.xlucn.PuzzleTimer.png"),
+    include_bytes!("../../data/icons/hicolor/128x128/apps/io.github.xlucn.PuzzleTimer.png"),
+];
 
 fn install_keys(app: &Rc<App>, start_target: &gtk::Box) {
     let keys = gtk::EventControllerKey::new();
