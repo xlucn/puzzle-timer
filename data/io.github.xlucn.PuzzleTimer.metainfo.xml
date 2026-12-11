@@ -56,6 +56,23 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.5.0" date="2026-12-12">
+      <description>
+        <p>
+          This release focuses on packaging: a Meson build, an AUR package,
+          Flatpak bundles and portable Windows builds.
+        </p>
+        <ul>
+          <li>Portable Windows x86_64 builds, with a lite variant.</li>
+          <li>AppStream metadata, so software centres show the app's name,
+          developer and version.</li>
+          <li>Long scramble texts expand when clicked, and the chosen scramble
+          type is visible as soon as the chooser opens.</li>
+          <li>The scramble diagram stays inside the window, and toggling it no
+          longer regenerates the scramble.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-11-14">
       <description>
         <p>

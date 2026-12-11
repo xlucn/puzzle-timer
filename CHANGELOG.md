@@ -5,21 +5,25 @@ Notable changes to this project, most recent first.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] — 2026-12-12
 
 This release focuses on packaging. Meson build system has been added. The app is now packaged in [AUR].
 
-Github Actions publishes a nightly build for Linux (both binary package and flatpak package) and Windows.
+Github Actions publishes a nightly build for Linux (both binary package and flatpak package)
+and Windows (portable builds, including a normal version with v8 javascript engine bundled,
+and a lite version without v8 but with less performance).
 
 ### Added
 
 - Click to expand long scramble texts.
 - The current scramble type will be visible upon type chooser opens.
+- AppStream metadata, so software centres show the app's name, developer and version.
 
 ### Changed
 
 - Using po files for translations instead of in rust code.
 - Optimized timer layout strategy. You could notice how it centers better in the available space.
+- A redrawn app icon with a larger clock face.
 
 ### Fixed
 
@@ -27,6 +31,9 @@ Github Actions publishes a nightly build for Linux (both binary package and flat
 - The app icon now shows correctly.
 - Cancel button in the inspection now works properly.
 - The scramble diagram cannot exceed the visible area anymore.
+- Toggling the scramble image no longer re-generates the scramble.
+- Scramble type names with angle brackets display correctly.
+- The statistics dialog and its heatmap no longer overflow narrow windows.
 
 ## [0.4.0] — 2026-11-14
 
