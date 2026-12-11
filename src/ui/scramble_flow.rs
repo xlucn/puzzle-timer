@@ -96,6 +96,10 @@ impl App {
         }
         self.state
             .set_preferences(self.preferences.borrow().clone());
+        // A preference change in the dialog has to move the header button
+        // with it; the notify handler above ignores the equal value it
+        // already sees in `preferences`, so this cannot loop.
+        self.image_toggle.set_active(enabled);
         // Show or hide the diagram for the scramble already on screen; the
         // toggle is not a request for a different scramble.
         self.render_feed();
