@@ -2728,6 +2728,15 @@ Evidence:
 
 ### The last landed milestones
 
+- **`v0.5.0` shipped 2026-12-12 — the packaging release.** What a cold
+  session needs: Meson installs the binary, entry, icons, catalogs and
+  metainfo; AUR carries `puzzle-timer-git`; CI publishes Linux tarballs
+  (x86_64 and aarch64), Flatpak bundles and two Windows x86_64 zips (V8 by
+  default, Chakra lite); the release notes are the changelog section. The
+  user-visible set is the changelog's: the type-aware scramble chooser,
+  expandable scramble text, the layout rework, the refreshed icon, the image
+  toggle that no longer regenerates the scramble, and the narrow statistics
+  dialog fixes. Still open: M17's Flathub half and M19.
 - **M18 landed 2026-11-14 — the Rust port, `v0.4.0`.** What a cold session
   needs: `main` is Rust (gtk4 0.11 / libadwaita 0.9, JSC 6 behind
   `src/scramble/`), `legacy` is frozen at v0.3.0, and §6 M18 has the parity
