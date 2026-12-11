@@ -263,6 +263,44 @@ src/
   JSC, optionally QuickJS/boa/libnode). It is a probe, not a dependency.
 - Node/npm commands belong to the `legacy` branch only; don't add them back.
 
+### Windows build VM (this machine only)
+
+A VirtualBox Windows 11 guest is this machine's way to build the Windows
+bundle without CI. The paths and versions below describe one machine and will
+differ elsewhere; `.github/workflows/build.yml` remains the authoritative
+Windows build, and nothing in the repo or `cargo test` may depend on the VM.
+
+- Guest Additions 7.2.22 is installed. Drive it with
+  `VBoxManage guestcontrol Win11 run|copyto|copyfrom --username VBOX
+  --passwordfile <file> ...`, not the GUI: keyboard injection is unreliable
+  because the guest IME rewrites paths, and clipboard/drag-and-drop are not
+  always on. A transient shared folder (`VBoxManage sharedfolder add Win11 …
+  --transient`, then `\\VBoxSvr\<name>` in the guest) is the file fallback.
+- The guest account is `VBOX`; its password stays out of the repo, in a
+  `chmod 600` file passed to `--passwordfile`.
+- Toolchain: Rust stable MSVC (`%USERPROFILE%\.cargo\bin`), Visual Studio 2022
+  BuildTools (`…\VC\Auxiliary\Build\vcvars64.bat`), and gvsbuild GTK 4 at
+  `C:\gtk-build\gtk\x64\release`. `msgfmt.exe` and `pkg-config.exe` are in
+  that GTK `bin`; GTK's `lib\pkgconfig` is the only `PKG_CONFIG_PATH`.
+- Source copy: `C:\Users\VBOX\cstimer-gtk` (no git on the guest `PATH`). Sync
+  it with `git archive` on the host, `copyto`, then
+  `tar -xzf … --strip-components=1` in the guest.
+- Import `vcvars64.bat` for the MSVC variables, prepend
+  `%USERPROFILE%\.cargo\bin` and the GTK `bin` to `PATH`, prepend the GTK
+  `lib` and include directories to `LIB`/`INCLUDE`, and set
+  `CARGO_TARGET_DIR`. Then use the CI commands:
+  `cargo build --locked --release --target x86_64-pc-windows-msvc
+  --features v8-engine --bin puzzle-timer`, and for the launcher
+  `--features "v8-engine windows-launcher" --bin puzzle-timer-launcher`; the
+  lite build swaps `v8-engine` for `chakra-engine`.
+- A cache under `%TEMP%` can lose build-script outputs to Windows cleanup
+  (`couldn't find …\out\host.rs`). `cargo clean -p <crate>` does not remove
+  the host-side build script, so use a fresh target directory.
+- Packaging mirrors the workflow's bundle step: the app and launcher, the
+  DLLs in `packaging/windows/runtime-dlls.txt`, the share directories, the
+  hicolor icons, the `zh_CN` catalog and emoji file, with the launcher named
+  `Puzzle Timer.exe`. Use `Compress-Archive` when 7-Zip is absent.
+
 ## Verification (manual; never part of `cargo test`)
 
 - **Verify structure and state, not pixels.** `cargo clippy`, `cargo test`, a
