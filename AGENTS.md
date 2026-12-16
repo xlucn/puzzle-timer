@@ -223,16 +223,18 @@ src/
   a tag without a section fails the `release` job instead of publishing
   commit subjects.
 - **CI builds Linux x86_64 and aarch64 natively** on the `ubuntu-26.04` and
-  `ubuntu-26.04-arm` runners, both the tarball and the Flatpak: no Arch
-  container, no cross-compile. A separate native `windows-2025` job publishes
-  two x86_64 MSVC portable zips: the default on V8 and the `-lite` build on the
-  in-box `chakra.dll`, both with gvsbuild. They are not Windows installers. The
-  Linux tarball therefore inherits 26.04's glibc
-  floor; lowering the `gtk4` feature below `v4_22` is what would let an older
-  distribution build it. Anything but a `v*` tag is a development build: its
-  files carry `-nightly` and the app reports the label as its version, which
-  the Flatpak receives through the manifest's `build-options.env` because
-  `flatpak-builder` has no `--env`. Local Linux builds are untouched.
+  `ubuntu-26.04-arm` runners, the glibc tarball and Flatpak on both and an
+  aarch64 musl tarball inside an `alpine:3.24` container on the arm64 runner:
+  no Arch Linux container, no cross-compile. A separate native `windows-2025`
+  job publishes two x86_64 MSVC portable zips: the default on V8 and the
+  `-lite` build on the in-box `chakra.dll`, both with gvsbuild. They are not
+  Windows installers. The glibc tarball inherits 26.04's glibc floor, while the
+  musl tarball links Alpine 3.24's system GTK 4.22, libadwaita 1.9 and
+  JavaScriptCore 6; lowering the `gtk4` feature below `v4_22` is what would let
+  an older distribution build them. Anything but a `v*` tag is a development
+  build: its files carry `-nightly` and the app reports the label as its
+  version, which the Flatpak receives through the manifest's `build-options.env`
+  because `flatpak-builder` has no `--env`. Local Linux builds are untouched.
 - **M16/M17** package the Rust binary for AUR and Flatpak. The Windows x86_64
   zip is a CI artifact, not an installer or package-manager submission.
   README/BUILD/AppStream work remains hand-written prose, not generated.

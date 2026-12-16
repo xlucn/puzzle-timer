@@ -1,11 +1,12 @@
-# Development builds: Linux tarballs and Flatpaks for x86_64/aarch64, plus an
-# x86_64 Windows bundle, attached to one rolling pre-release rather than
-# published as a release per version.
+# Development builds: glibc Linux tarballs and Flatpaks for x86_64/aarch64, a
+# musl Linux tarball for aarch64, plus an x86_64 Windows bundle, attached to one
+# rolling pre-release rather than published as a release per version.
 #
-# Both Linux architectures build natively. The tarball builds on Ubuntu 26.04,
-# and the Flatpak builds inside org.gnome.Platform//51. The Windows job uses
-# MSVC GTK/libadwaita and V8, because JavaScriptCoreGTK is not packaged for
-# Windows. No Linux architecture is cross-compiled.
+# The Linux architectures build natively. The glibc tarball builds on Ubuntu
+# 26.04, the musl tarball inside Alpine 3.24 on the arm64 runner, and the
+# Flatpak builds inside org.gnome.Platform//51. The Windows job uses MSVC GTK
+# and libadwaita and V8, because JavaScriptCoreGTK is not packaged for Windows.
+# No Linux architecture is cross-compiled.
 #
 # The version lives in Cargo.toml only (AGENTS.md invariant 8), and every push
 # to `main` builds the same unreleased version, so the artifact names carry the
@@ -115,6 +116,50 @@ jobs:
         with:
           name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-linux-${{ matrix.arch }}
           path: puzzle-timer-*.tar.gz
+
+  # Alpine 3.24 is the musl release on the app's GTK 4.22 / libadwaita 1.9
+  # floor and ships JavaScriptCore 6, so the binary links the system libraries
+  # exactly like the glibc tarball links Ubuntu's. The container runs on the
+  # native arm64 runner; nothing is cross-compiled.
+  musl:
+    needs: version
+    runs-on: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and package the Alpine aarch64 install tree
+        run: |
+          label="${{ needs.version.outputs.label }}"
+          suffix="${{ needs.version.outputs.suffix }}"
+          mkdir -p stage
+          # A development build reports the label as its version; a tag build
+          # keeps Cargo.toml's, which is the release's name.
+          version_env=()
+          if [ -n "$suffix" ]; then
+            version_env=(-e "PUZZLE_TIMER_VERSION=$label")
+          fi
+          docker run --rm \
+            "${version_env[@]}" \
+            -v "$PWD:/src:ro" \
+            -v "$PWD/stage:/stage" \
+            -w /src \
+            -e CARGO_TARGET_DIR=/tmp/target \
+            alpine:3.24 \
+            sh -eu -c '
+              apk add --no-cache \
+                binutils cargo desktop-file-utils gettext gtk-update-icon-cache \
+                gtk4.0-dev libadwaita-dev meson pkgconf rust webkit2gtk-6.0-dev
+              cargo test --locked
+              meson setup /tmp/build --buildtype=release --prefix=/usr
+              DESTDIR=/stage/puzzle-timer meson install -C /tmp/build
+              strip --strip-unneeded /stage/puzzle-timer/usr/bin/puzzle-timer
+            '
+          tar -C stage -czf "puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" puzzle-timer
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-linux-aarch64-musl
+          path: puzzle-timer-*-linux-aarch64-musl.tar.gz
 
   flatpak:
     needs: version
@@ -373,7 +418,7 @@ jobs:
   # for their files; a pull request still builds but must not touch it, and a
   # version tag goes to `release` instead.
   publish:
-    needs: [version, tarball, flatpak, windows]
+    needs: [version, tarball, musl, flatpak, windows]
     if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
@@ -402,6 +447,7 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.tar.gz" "out/puzzle-timer$suffix-linux-$arch.tar.gz"
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer$suffix-linux-$arch.flatpak"
           done
+          mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer$suffix-linux-aarch64-musl.tar.gz"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer$suffix-windows-x86_64.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer$suffix-windows-x86_64-lite.zip"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
@@ -412,6 +458,7 @@ jobs:
             echo "The app reports its version as \`$label\`, and its files carry \`-nightly\` so they are not taken for a release."
             echo
             echo "- \`puzzle-timer$suffix-linux-x86_64.tar.gz\` and \`puzzle-timer$suffix-linux-aarch64.tar.gz\` — the files they install into \`/usr\`"
+            echo "- \`puzzle-timer$suffix-linux-aarch64-musl.tar.gz\` — the same files built on Alpine Linux (musl) for aarch64"
             echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; double-click \`Puzzle Timer.exe\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
@@ -431,7 +478,7 @@ jobs:
   # A `v*` tag: the same files, named after the version, with that version's
   # CHANGELOG section as the notes.
   release:
-    needs: [version, tarball, flatpak, windows]
+    needs: [version, tarball, musl, flatpak, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -476,6 +523,7 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.tar.gz" "out/puzzle-timer-$version-linux-$arch.tar.gz"
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer-$version-linux-$arch.flatpak"
           done
+          mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer-$version-linux-aarch64-musl.tar.gz"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer-$version-windows-x86_64.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer-$version-windows-x86_64-lite.zip"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)

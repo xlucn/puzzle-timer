@@ -1623,13 +1623,14 @@ libflatpak reports `Puzzle Timer` / `0.4.0` / `GPL-3.0-or-later` from the
 installed app. Flathub will want that screenshot hosted somewhere stable
 rather than on a branch, which is a submission-time decision.
 
-**CI (2026-11-20, aarch64 2026-11-22):** `.github/workflows/build.yml` builds
-two files per architecture per push to `main`, tag or manual run — the Meson
-install tree as a tarball and a `.flatpak` bundle — and hands them to one of
-two release jobs. Pull requests build but publish nothing.
+**CI (2026-11-20, aarch64 2026-11-22; aarch64 musl 2026-12-17):**
+`.github/workflows/build.yml` builds, per push to `main`, tag or manual run,
+the Meson install tree as a tarball and a `.flatpak` bundle for x86_64 and
+aarch64, plus an aarch64 musl tarball, and hands them to one of two release
+jobs. Pull requests build but publish nothing.
 
-Both architectures build **natively**, with no Arch container and no
-cross-compilation. The tarball runs on `ubuntu-26.04` and `ubuntu-26.04-arm`,
+Both glibc architectures build **natively**, with no Arch Linux container and
+no cross-compilation. The tarball runs on `ubuntu-26.04` and `ubuntu-26.04-arm`,
 installs GTK 4.22, libadwaita 1.9, JavaScriptCore 6, Meson and a Rust toolchain
 from apt, and runs `cargo test --locked` before
 packaging. This works because the app's `gtk4` feature floor is `v4_22`: no
@@ -1640,6 +1641,14 @@ Flathub's `gnome-51` action image on the same two runners; that image is a
 multi-arch manifest, so the arm64 runner pulls an arm64 image, and the
 manifest's `org.gnome.Platform//51` supplies GTK 4.24 there rather than the
 distribution's.
+
+The aarch64 musl tarball builds in an `alpine:3.24` container on the native
+arm64 runner. Alpine 3.24 carries GTK 4.22, libadwaita 1.9 and JavaScriptCore 6
+on musl (3.25 has already moved to GTK 4.24 / libadwaita 1.10), so the binary
+links the system libraries exactly like the glibc tarball links Ubuntu's;
+`cargo test --locked` runs inside the same container before Meson installs
+into `/usr` and `strip` runs. Its artifact and snapshot asset carry the
+`-linux-aarch64-musl` suffix.
 
 A push to a branch, or a manual run, replaces **one rolling pre-release**, the
 tag `snapshot`: that job deletes the release and its tag and recreates them on
@@ -1679,8 +1688,9 @@ label no changelog has. A local build sets nothing and still says `0.4.0`.
 
 The snapshot's assets drop the label again but keep the marker:
 `puzzle-timer-nightly-linux-x86_64.tar.gz`,
-`puzzle-timer-nightly-linux-aarch64.tar.gz`, the two matching `.flatpak` files
-and one `SHA256SUMS`. It is a single moving target, so
+`puzzle-timer-nightly-linux-aarch64.tar.gz`,
+`puzzle-timer-nightly-linux-aarch64-musl.tar.gz`, the two matching `.flatpak`
+files, the Windows zips and one `SHA256SUMS`. It is a single moving target, so
 `https://github.com/xlucn/puzzle-timer/releases/download/snapshot/puzzle-timer-nightly-linux-x86_64.flatpak`
 has to stay valid from one commit to the next for a script to fetch it; the
 label lives in its title and notes instead, and the tarball unpacks to a fixed
