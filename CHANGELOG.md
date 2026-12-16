@@ -5,6 +5,12 @@ Notable changes to this project, most recent first.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Nightly builds include an aarch64 Linux tarball for musl-based systems.
+
 ## [0.5.0] — 2026-12-12
 
 This release focuses on packaging. Meson build system has been added. The app is now packaged in [AUR].

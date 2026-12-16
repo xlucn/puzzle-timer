@@ -76,8 +76,8 @@ yay -S puzzle-timer-git
 GitHub Actions publishes nightly builds for
 - x86_64 Linux (glibc)
 - aarch64 Linux (glibc)
+- aarch64 Linux (musl)
 - x86_64 Windows (MSVC)
-- x86_64 Windows lite version (MSVC)
 
 ### Build from source
 
@@ -86,7 +86,7 @@ To build from source, you need a Rust toolchain, `pkg-config`, and the developme
 - **Arch:** `sudo pacman -S rust gtk4 libadwaita webkitgtk-6.0 pkgconf gettext meson`
 - **Fedora:** `sudo dnf install rust cargo gtk4-devel libadwaita-devel javascriptcoregtk6.0-devel pkgconf-pkg-config gettext meson`
 - **Debian/Ubuntu:** `sudo apt install rustc cargo libgtk-4-dev libadwaita-1-dev libjavascriptcoregtk-6.0-dev pkg-config gettext meson`
-- **Alpine:** `sudo apk add rust cargo gtk4.0-dev libadwaita-dev webkit2gtk-6.0-dev pkgconf gettext meson`
+- **Alpine:** `sudo apk add rust cargo gtk4.0-dev libadwaita-dev webkit2gtk-6.0-dev pkgconf gettext meson desktop-file-utils gtk-update-icon-cache`
 
 Then clone or download this repo, build and install it:
 
