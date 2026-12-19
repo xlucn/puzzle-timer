@@ -19,6 +19,7 @@
 use std::collections::HashSet;
 
 use super::preferences::{MAX_HOLD_THRESHOLD_MS, MIN_HOLD_THRESHOLD_MS};
+use super::stackmat::{StackmatPacket, StackmatStatus};
 use super::time::Penalty;
 
 /// WCA inspection limits (ms of inspection elapsed).
@@ -27,6 +28,9 @@ pub const INSPECTION_DNF_MS: f64 = 17_000.0;
 /// Acoustic signals: one sound at 8 s, two at 12 s.
 pub const INSPECTION_CUE_8S: f64 = 8_000.0;
 pub const INSPECTION_CUE_12S: f64 = 12_000.0;
+/// How far an external timer's displayed time may be extrapolated between
+/// its ~10 Hz packets. A stalled line freezes instead of running away.
+const EXTERNAL_EXTRAPOLATION_MS: f64 = 250.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimerState {
@@ -99,6 +103,12 @@ pub struct Timer {
     cue12_fired: bool,
     pending_penalty: Option<Penalty>,
 
+    /// A Stackmat packet stream drives the timer instead of keys/mouse.
+    external: bool,
+    /// Last elapsed time an external timer reported, and when it arrived.
+    external_ms: f64,
+    external_at: f64,
+
     snapshot_listeners: Vec<(ListenerId, SnapshotListener)>,
     solved_listeners: Vec<(ListenerId, SolvedListener)>,
     cue_listeners: Vec<(ListenerId, CueListener)>,
@@ -130,6 +140,9 @@ impl Timer {
             cue8_fired: false,
             cue12_fired: false,
             pending_penalty: None,
+            external: false,
+            external_ms: 0.0,
+            external_at: 0.0,
             snapshot_listeners: Vec::new(),
             solved_listeners: Vec::new(),
             cue_listeners: Vec::new(),
@@ -152,6 +165,78 @@ impl Timer {
 
     pub fn inspection_enabled(&self) -> bool {
         self.inspection_on
+    }
+
+    pub fn external_mode(&self) -> bool {
+        self.external
+    }
+
+    /// Switch between the app's own keyboard/mouse timer and an external
+    /// Stackmat stream. Changing the mode starts from a clean idle timer;
+    /// selecting the already active mode leaves a run in progress alone.
+    pub fn set_external_mode(&mut self, enabled: bool, now: f64) {
+        if self.external == enabled {
+            return;
+        }
+        self.external = enabled;
+        self.reset(now);
+    }
+
+    /// Feed one decoded Stackmat packet. The external timer owns start/stop:
+    /// a running packet starts (or updates) the solve, and an idle packet
+    /// with the held final time stops it and records that exact time. A zero
+    /// idle packet is the timer's reset and brings the view back to idle.
+    pub fn external_packet(&mut self, packet: StackmatPacket, now: f64) {
+        if !self.external {
+            return;
+        }
+        match packet.status {
+            StackmatStatus::Running => {
+                let elapsed = packet.time_ms.max(0.0);
+                self.external_ms = elapsed;
+                self.external_at = now;
+                if self.state == TimerState::Running {
+                    self.emit(now);
+                    return;
+                }
+                // Hardware timing bypasses the inspection/arm state machine.
+                self.pressed.clear();
+                self.hold_started_at = 0.0;
+                self.started_at = now - elapsed;
+                self.inspection_started_at = 0.0;
+                self.hold_from_inspection = false;
+                self.cue8_fired = false;
+                self.cue12_fired = false;
+                self.pending_penalty = None;
+                self.result_ms = None;
+                self.transition(TimerState::Running, now);
+            }
+            StackmatStatus::Idle => {
+                let elapsed = packet.time_ms.max(0.0);
+                if elapsed == 0.0 {
+                    // Zero is the timer's reset, not a 0.000-second solve: clear
+                    // any held result or abandoned run back to idle.
+                    if self.state != TimerState::Idle || self.result_ms.is_some() {
+                        self.reset(now);
+                    }
+                } else if self.state == TimerState::Running {
+                    self.result_ms = Some(elapsed);
+                    self.external_ms = elapsed;
+                    self.external_at = now;
+                    self.inspection_started_at = 0.0;
+                    self.hold_from_inspection = false;
+                    self.cue8_fired = false;
+                    self.cue12_fired = false;
+                    self.pending_penalty = None;
+                    self.transition(TimerState::Stopped, now);
+                    for (_, listener) in &mut self.solved_listeners {
+                        listener(elapsed, None);
+                    }
+                }
+                // A non-zero idle time while already stopped is the held
+                // display repeating; it must not record the solve twice.
+            }
+        }
     }
 
     pub fn subscribe(&mut self, listener: impl FnMut(&TimerSnapshot) + 'static) -> ListenerId {
@@ -230,6 +315,9 @@ impl Timer {
     }
 
     pub fn key_down(&mut self, key: &str, now: f64) {
+        if self.external {
+            return;
+        }
         // GTK does not report auto-repeat; dedup a key that is still held.
         if !self.pressed.insert(key.to_string()) {
             return;
@@ -260,6 +348,9 @@ impl Timer {
     }
 
     pub fn key_up(&mut self, key: &str, now: f64) {
+        if self.external {
+            return;
+        }
         if !self.pressed.remove(key) {
             return;
         }
@@ -295,6 +386,9 @@ impl Timer {
 
     /// Abandon a press without treating it as a release.
     pub fn cancel_press(&mut self, key: &str, now: f64) {
+        if self.external {
+            return;
+        }
         if !self.pressed.remove(key) {
             return;
         }
@@ -349,6 +443,8 @@ impl Timer {
         self.cue8_fired = false;
         self.cue12_fired = false;
         self.pending_penalty = None;
+        self.external_ms = 0.0;
+        self.external_at = now;
         self.emit(now);
     }
 
@@ -360,7 +456,11 @@ impl Timer {
 
     fn display_ms(&self, now: f64) -> f64 {
         if self.state == TimerState::Running {
-            (now - self.started_at).max(0.0)
+            if self.external {
+                self.external_ms + (now - self.external_at).clamp(0.0, EXTERNAL_EXTRAPOLATION_MS)
+            } else {
+                (now - self.started_at).max(0.0)
+            }
         } else {
             self.result_ms.unwrap_or(0.0)
         }
@@ -1105,5 +1205,108 @@ mod tests {
         assert_eq!(timer.state(), TimerState::Holding);
         timer.update(T0 + 300.0);
         assert_eq!(timer.state(), TimerState::Ready);
+    }
+
+    fn external_packet(running: bool, time_ms: f64) -> StackmatPacket {
+        StackmatPacket {
+            status: if running {
+                StackmatStatus::Running
+            } else {
+                StackmatStatus::Idle
+            },
+            time_ms,
+        }
+    }
+
+    #[test]
+    fn an_external_timer_drives_running_stopping_and_reset() {
+        let mut timer = Timer::new();
+        let solved = Rc::new(RefCell::new(Vec::new()));
+        let seen = solved.clone();
+        timer.on_solved(move |ms, penalty| seen.borrow_mut().push((ms, penalty)));
+        timer.set_external_mode(true, T0);
+        assert_eq!(timer.state(), TimerState::Idle);
+
+        timer.external_packet(external_packet(true, 45.0), T0 + 100.0);
+        assert_eq!(timer.state(), TimerState::Running);
+        assert_eq!(timer.snapshot(T0 + 100.0).elapsed_ms, 45.0);
+        // Smooth between 10 Hz packets, but bounded if the stream stalls.
+        assert_eq!(timer.snapshot(T0 + 130.0).elapsed_ms, 75.0);
+        assert_eq!(timer.snapshot(T0 + 500.0).elapsed_ms, 295.0);
+
+        timer.external_packet(external_packet(true, 150.0), T0 + 205.0);
+        assert_eq!(timer.state(), TimerState::Running);
+        assert_eq!(timer.snapshot(T0 + 205.0).elapsed_ms, 150.0);
+        timer.update(T0 + 235.0);
+        assert_eq!(timer.snapshot(T0 + 235.0).elapsed_ms, 180.0);
+
+        timer.external_packet(external_packet(false, 931.0), T0 + 985.0);
+        assert_eq!(timer.state(), TimerState::Stopped);
+        assert_eq!(timer.last_result_ms(), Some(931.0));
+        assert_eq!(timer.snapshot(T0 + 985.0).elapsed_ms, 931.0);
+        assert_eq!(timer.snapshot(T0 + 985.0).penalty, None);
+        assert_eq!(*solved.borrow(), vec![(931.0, None)]);
+
+        // The timer repeats the held final time every ~105 ms; that is not a
+        // second solve.
+        timer.external_packet(external_packet(false, 931.0), T0 + 1_090.0);
+        assert_eq!(*solved.borrow(), vec![(931.0, None)]);
+
+        // Only the zero packet clears the held result back to idle.
+        timer.external_packet(external_packet(false, 0.0), T0 + 3_400.0);
+        assert_eq!(timer.state(), TimerState::Idle);
+        assert_eq!(timer.last_result_ms(), None);
+        assert_eq!(timer.snapshot(T0 + 3_400.0).elapsed_ms, 0.0);
+        assert_eq!(*solved.borrow(), vec![(931.0, None)]);
+    }
+
+    #[test]
+    fn external_running_bypasses_inspection_and_keys_are_ignored() {
+        let mut timer = Timer::new();
+        let solved = Rc::new(RefCell::new(Vec::new()));
+        let seen = solved.clone();
+        timer.on_solved(move |ms, penalty| seen.borrow_mut().push((ms, penalty)));
+        timer.set_external_mode(true, T0);
+        assert!(timer.external_mode());
+
+        timer.key_down("space", T0 + 10.0);
+        timer.key_up("space", T0 + 500.0);
+        assert_eq!(timer.state(), TimerState::Idle);
+
+        timer.external_packet(external_packet(true, 50.0), T0 + 600.0);
+        assert_eq!(timer.state(), TimerState::Running);
+        timer.key_down("x", T0 + 700.0);
+        assert_eq!(timer.state(), TimerState::Running);
+        assert_eq!(timer.snapshot(T0 + 700.0).penalty, None);
+
+        // A fresh running packet after a stop starts the next solve.
+        timer.external_packet(external_packet(false, 1_500.0), T0 + 1_600.0);
+        assert_eq!(timer.state(), TimerState::Stopped);
+        timer.external_packet(external_packet(true, 0.0), T0 + 2_000.0);
+        assert_eq!(timer.state(), TimerState::Running);
+        assert_eq!(timer.snapshot(T0 + 2_000.0).elapsed_ms, 0.0);
+
+        // A reset during a run clears the timer without recording a 0.000 solve.
+        timer.external_packet(external_packet(false, 0.0), T0 + 2_100.0);
+        assert_eq!(timer.state(), TimerState::Idle);
+        assert_eq!(timer.last_result_ms(), None);
+        assert_eq!(*solved.borrow(), vec![(1_500.0, None)]);
+    }
+
+    #[test]
+    fn switching_external_mode_off_resets_the_timer() {
+        let mut timer = no_inspection();
+        timer.set_external_mode(true, T0);
+        timer.external_packet(external_packet(true, 1_000.0), T0 + 1_000.0);
+        assert_eq!(timer.state(), TimerState::Running);
+
+        timer.set_external_mode(false, T0 + 1_500.0);
+        assert_eq!(timer.state(), TimerState::Idle);
+        assert_eq!(timer.last_result_ms(), None);
+        assert_eq!(timer.snapshot(T0 + 1_500.0).elapsed_ms, 0.0);
+
+        // Keyboard control works again once external mode is off.
+        timer.key_down("space", T0 + 2_000.0);
+        assert_eq!(timer.state(), TimerState::Holding);
     }
 }

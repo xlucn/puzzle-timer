@@ -48,6 +48,8 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::TimerHintInspectionReady => Message::Text("Release to inspect"),
         MessageKey::TimerHintInspecting => Message::Text("Inspection — Space starts, Esc cancels"),
         MessageKey::TimerHintRunning => Message::Text("Press any key or tap to stop"),
+        MessageKey::TimerHintExternalIdle => Message::Text("Start on your timer — no inspection"),
+        MessageKey::TimerHintExternalRunning => Message::Text("Stop on your timer"),
         MessageKey::ScrambleGenerating => Message::Text("Generating scramble…"),
         MessageKey::ScrambleDiagram => Message::Text("Scramble diagram"),
         MessageKey::ScrambleClickToExpand => {
@@ -108,6 +110,16 @@ pub fn message(key: MessageKey) -> Message {
         }
         MessageKey::PrefsMouse => Message::Text("Mouse control"),
         MessageKey::PrefsMouseSubtitle => Message::Text("Control the timer with the mouse"),
+        MessageKey::PrefsStackmatGroup => Message::Text("External timer"),
+        MessageKey::PrefsStackmatDescription => Message::Text(
+            "Read a timer's 3.5 mm serial output from an audio input. Turn the input gain down if the signal clips. WCA inspection is not used with an external timer.",
+        ),
+        MessageKey::PrefsStackmat => Message::Text("Stackmat timer"),
+        MessageKey::PrefsStackmatSubtitle => Message::Text(
+            "Use a QiYi or other Stackmat-compatible timer instead of the keyboard and mouse",
+        ),
+        MessageKey::PrefsStackmatDevice => Message::Text("Input source"),
+        MessageKey::PrefsStackmatDeviceDefault => Message::Text("System default"),
         MessageKey::PrefsAppearanceTitle => Message::Text("Appearance"),
         MessageKey::PrefsSchemeGroup => Message::Text("Colour scheme"),
         MessageKey::PrefsTheme => Message::Text("Theme"),
@@ -301,6 +313,9 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::ToastSessionListUnreadable => Message::Text("Session list could not be read"),
         MessageKey::ToastSettingsUnreadable => {
             Message::Text("Settings could not be read — defaults are in use")
+        }
+        MessageKey::ToastTimerInputFailed => {
+            Message::Text("Timer input stopped — check the audio source")
         }
     }
 }

@@ -72,6 +72,7 @@ use crate::core::scramble_types::{
 };
 use crate::core::session::{NewSolve, RemovedSolve, Solve};
 use crate::core::timer::{Timer, TimerConfig, TimerSnapshot, TimerState};
+use crate::platform::stackmat::{StackmatCapture, StackmatEvent};
 use crate::platform::{audio, meta, random};
 use crate::scramble::worker::{Job, JobResult, ScrambleWorker};
 
@@ -232,6 +233,10 @@ struct App {
     tick_source: RefCell<Option<glib::SourceId>>,
     /// The session manager while it is open: Ctrl+M and the button toggle it.
     manager_dialog: RefCell<Option<adw::Dialog>>,
+    /// The audio capture feeding the external timer, when enabled.
+    timer_input: RefCell<Option<StackmatCapture>>,
+    /// Changes whenever the capture is replaced; stale event streams stop.
+    timer_input_epoch: Cell<u64>,
 }
 
 pub fn load_css() {

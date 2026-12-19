@@ -118,6 +118,76 @@ impl App {
         self.ensure_ticking();
     }
 
+    /// Apply the external-timer preference: switch the timer between its own
+    /// keyboard/mouse controls and the decoded Stackmat stream, and replace
+    /// any running capture with one for the currently selected audio source.
+    pub(super) fn restart_timer_input(&self) {
+        let prefs = self.preferences.borrow().clone();
+        self.timer
+            .borrow_mut()
+            .set_external_mode(prefs.stackmat_input, now_ms());
+        self.timer_view.set_external_mode(prefs.stackmat_input);
+        self.ensure_ticking();
+
+        // Retire the old stream before starting a new one. Its pending event
+        // stream is tied to the previous epoch and stops when it wakes.
+        let epoch = self.timer_input_epoch.get().wrapping_add(1);
+        self.timer_input_epoch.set(epoch);
+        *self.timer_input.borrow_mut() = None;
+
+        if !prefs.stackmat_input {
+            return;
+        }
+
+        match StackmatCapture::start(&prefs.stackmat_device) {
+            Ok(capture) => {
+                let events = capture.events();
+                *self.timer_input.borrow_mut() = Some(capture);
+                let slot = self.slot.clone();
+                glib::spawn_future_local(async move {
+                    while let Ok(event) = events.recv().await {
+                        let Some(app) = slot.borrow().clone() else {
+                            break;
+                        };
+                        if app.timer_input_epoch.get() != epoch {
+                            break;
+                        }
+                        app.on_timer_input_event(epoch, event);
+                    }
+                });
+            }
+            Err(detail) => {
+                eprintln!("[stackmat] {detail}");
+                self.toast_timer_input_failed();
+            }
+        }
+    }
+
+    fn on_timer_input_event(&self, epoch: u64, event: StackmatEvent) {
+        if self.timer_input_epoch.get() != epoch {
+            return;
+        }
+        match event {
+            StackmatEvent::Packet(packet) => {
+                self.timer.borrow_mut().external_packet(packet, now_ms());
+                self.ensure_ticking();
+            }
+            StackmatEvent::Error(detail) => {
+                eprintln!("[stackmat] {detail}");
+                *self.timer_input.borrow_mut() = None;
+                self.toast_timer_input_failed();
+            }
+        }
+    }
+
+    fn toast_timer_input_failed(&self) {
+        let toast = adw::Toast::builder()
+            .title(t0(MessageKey::ToastTimerInputFailed))
+            .timeout(10)
+            .build();
+        self.toast_overlay.add_toast(toast);
+    }
+
     /// A press on the start target. Touch always starts the timer; the mouse
     /// is opt-in so a stray click cannot arm a solve.
     pub(super) fn start_press(&self, touch: bool) {

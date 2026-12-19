@@ -298,6 +298,8 @@ pub fn build_window(application: &adw::Application) {
         pending_menu_popup: Cell::new(false),
         tick_source: RefCell::new(None),
         manager_dialog: RefCell::new(None),
+        timer_input: RefCell::new(None),
+        timer_input_epoch: Cell::new(0),
     });
     *slot.borrow_mut() = Some(Rc::clone(&app));
 
@@ -523,6 +525,7 @@ pub fn build_window(application: &adw::Application) {
     app.layout_now();
     app.ensure_ticking();
     app.toast_notices();
+    app.restart_timer_input();
 
     // ---- result reader -----------------------------------------------------
     {

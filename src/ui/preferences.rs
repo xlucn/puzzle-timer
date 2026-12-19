@@ -17,6 +17,7 @@ use crate::core::preferences::{
     ColorScheme, HOLD_THRESHOLD_STEP_MS, MAX_HOLD_THRESHOLD_MS, MAX_SIZE_SCALE, MIN_DIAGRAM_SCALE,
     MIN_HOLD_THRESHOLD_MS, MIN_SIZE_SCALE, SIZE_SCALE_STEP,
 };
+use crate::platform::stackmat::input_sources;
 
 use super::App;
 
@@ -89,6 +90,7 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         .title(t0(MessageKey::PrefsInspection))
         .subtitle(t0(MessageKey::PrefsInspectionSubtitle))
         .active(prefs.inspection)
+        .sensitive(!prefs.stackmat_input)
         .build();
     {
         let app = app.slot.clone();
@@ -109,6 +111,7 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         .title(t0(MessageKey::PrefsCues))
         .subtitle(t0(MessageKey::PrefsCuesSubtitle))
         .active(prefs.inspection_sound)
+        .sensitive(!prefs.stackmat_input)
         .build();
     {
         let app = app.slot.clone();
@@ -178,6 +181,90 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
     timer_group.add(&hold);
     timer_group.add(&mouse);
     timer_page.add(&timer_group);
+
+    // ---- external timer ----------------------------------------------------
+    let stackmat_group = adw::PreferencesGroup::builder()
+        .title(t0(MessageKey::PrefsStackmatGroup))
+        .description(t0(MessageKey::PrefsStackmatDescription))
+        .build();
+    let stackmat = adw::SwitchRow::builder()
+        .title(t0(MessageKey::PrefsStackmat))
+        .subtitle(t0(MessageKey::PrefsStackmatSubtitle))
+        .active(prefs.stackmat_input)
+        .build();
+
+    let mut source_names = vec![String::new()];
+    let mut source_labels = vec![t0(MessageKey::PrefsStackmatDeviceDefault)];
+    for source in input_sources() {
+        if source_names.iter().any(|name| name == &source.name) {
+            continue;
+        }
+        source_names.push(source.name);
+        source_labels.push(source.description);
+    }
+    if !prefs.stackmat_device.is_empty()
+        && !source_names
+            .iter()
+            .any(|name| name == &prefs.stackmat_device)
+    {
+        source_names.push(prefs.stackmat_device.clone());
+        source_labels.push(prefs.stackmat_device.clone());
+    }
+    let selected_source = source_names
+        .iter()
+        .position(|name| name == &prefs.stackmat_device)
+        .unwrap_or(0) as u32;
+    let labels: Vec<&str> = source_labels.iter().map(String::as_str).collect();
+    let source_model = gtk::StringList::new(&labels);
+    let stackmat_device = adw::ComboRow::builder()
+        .title(t0(MessageKey::PrefsStackmatDevice))
+        .model(&source_model)
+        .selected(selected_source)
+        .sensitive(prefs.stackmat_input)
+        .build();
+    {
+        let app = app.slot.clone();
+        let stackmat_device = stackmat_device.clone();
+        let inspection = inspection.clone();
+        let cues = cues.clone();
+        stackmat.connect_active_notify(move |row| {
+            let active = row.is_active();
+            stackmat_device.set_sensitive(active);
+            // The external timer owns the start, so the app's inspection and
+            // its acoustic cues do not run in this mode.
+            inspection.set_sensitive(!active);
+            cues.set_sensitive(!active);
+            if let Some(app) = app.borrow().clone() {
+                if app.preferences.borrow().stackmat_input != active {
+                    app.preferences.borrow_mut().stackmat_input = active;
+                    let prefs = app.preferences.borrow().clone();
+                    app.state.set_preferences(prefs);
+                    app.restart_timer_input();
+                }
+            }
+        });
+    }
+    {
+        let app = app.slot.clone();
+        stackmat_device.connect_selected_notify(move |row| {
+            let Some(name) = source_names.get(row.selected() as usize).cloned() else {
+                return;
+            };
+            if let Some(app) = app.borrow().clone() {
+                if app.preferences.borrow().stackmat_device != name {
+                    app.preferences.borrow_mut().stackmat_device = name;
+                    let prefs = app.preferences.borrow().clone();
+                    app.state.set_preferences(prefs.clone());
+                    if prefs.stackmat_input {
+                        app.restart_timer_input();
+                    }
+                }
+            }
+        });
+    }
+    stackmat_group.add(&stackmat);
+    stackmat_group.add(&stackmat_device);
+    timer_page.add(&stackmat_group);
     dialog.add(&timer_page);
 
     // ---- appearance --------------------------------------------------------

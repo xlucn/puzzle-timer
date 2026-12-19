@@ -45,6 +45,12 @@ pub struct Preferences {
     /// Whether a mouse press can start and stop the timer; touch and keys
     /// always can.
     pub mouse_start: bool,
+    /// Use a Stackmat-compatible external timer's serial stream through an
+    /// audio input instead of the app's own keys/mouse timing.
+    pub stackmat_input: bool,
+    /// PulseAudio/PipeWire source name for the external timer; empty means
+    /// the system default source.
+    pub stackmat_device: String,
     /// Light/dark theming; `system` follows the desktop.
     pub color_scheme: ColorScheme,
     /// UI language: `system` follows the desktop, anything else is a catalog
@@ -88,6 +94,8 @@ impl Default for Preferences {
             scramble_image: true,
             pre_scramble: String::new(),
             mouse_start: false,
+            stackmat_input: false,
+            stackmat_device: String::new(),
             color_scheme: ColorScheme::System,
             language: Language::System,
             timer_scale: 1.0,
@@ -142,6 +150,12 @@ pub fn normalize_preferences(value: Option<&Value>) -> Preferences {
         .and_then(Language::parse)
         .unwrap_or(defaults.language);
 
+    let stackmat_device = raw
+        .get("stackmatDevice")
+        .and_then(Value::as_str)
+        .map(|text| text.trim().to_string())
+        .unwrap_or_default();
+
     // Non-finite scales fall back to "unchanged"; everything else is clamped,
     // so a zero or negative hand-edit lands on the minimum rather than hiding
     // the thing it sizes.
@@ -156,6 +170,8 @@ pub fn normalize_preferences(value: Option<&Value>) -> Preferences {
         scramble_image: stored_flag(raw, "scrambleImage", defaults.scramble_image),
         pre_scramble,
         mouse_start: stored_flag(raw, "mouseStart", defaults.mouse_start),
+        stackmat_input: stored_flag(raw, "stackmatInput", defaults.stackmat_input),
+        stackmat_device,
         color_scheme,
         language,
         timer_scale: scale("timerScale", MIN_SIZE_SCALE),
@@ -179,6 +195,16 @@ mod tests {
     }
 
     #[test]
+    fn stackmat_input_is_off_by_default_and_a_bad_device_falls_back() {
+        let defaults = Preferences::default();
+        assert!(!defaults.stackmat_input);
+        assert_eq!(defaults.stackmat_device, "");
+        let prefs = normalize(json!({ "stackmatInput": "yes", "stackmatDevice": 42 }));
+        assert!(!prefs.stackmat_input);
+        assert_eq!(prefs.stackmat_device, "");
+    }
+
+    #[test]
     fn returns_the_defaults_for_a_missing_or_unusable_file() {
         assert_eq!(normalize_preferences(None), Preferences::default());
         assert_eq!(normalize(json!(null)), Preferences::default());
@@ -195,6 +221,8 @@ mod tests {
             "scrambleImage": false,
             "preScramble": "y",
             "mouseStart": true,
+            "stackmatInput": true,
+            "stackmatDevice": "  alsa_input.test  ",
             "colorScheme": "dark",
             "language": "zh-CN",
             "timerScale": 1.25,
@@ -210,6 +238,8 @@ mod tests {
                 scramble_image: false,
                 pre_scramble: "y".into(),
                 mouse_start: true,
+                stackmat_input: true,
+                stackmat_device: "alsa_input.test".into(),
                 color_scheme: ColorScheme::Dark,
                 language: Language::ZhCn,
                 timer_scale: 1.25,

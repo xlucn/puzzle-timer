@@ -1295,6 +1295,8 @@ mod tests {
             scramble_image: false,
             pre_scramble: "y".into(),
             mouse_start: true,
+            stackmat_input: true,
+            stackmat_device: "alsa_input.test".into(),
             color_scheme: ColorScheme::Dark,
             language: crate::core::i18n::Language::ZhCn,
             timer_scale: 1.25,

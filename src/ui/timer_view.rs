@@ -44,6 +44,7 @@ pub struct TimerView {
     strip: Rc<StatsStrip>,
     font: FontSize,
     chrome_visible: Cell<bool>,
+    external_input: Cell<bool>,
 }
 
 impl TimerView {
@@ -77,7 +78,14 @@ impl TimerView {
             strip,
             font: FontSize::new(".timer-display"),
             chrome_visible: Cell::new(true),
+            external_input: Cell::new(false),
         })
+    }
+
+    /// The hint line follows the input source: an external Stackmat timer
+    /// starts and stops the solve itself, so keyboard/touch wording is wrong.
+    pub fn set_external_mode(&self, external: bool) {
+        self.external_input.set(external);
     }
 
     /// Hide the hint and the averages for the distraction-free timer view; the
@@ -118,6 +126,15 @@ impl TimerView {
             classes.push("expired");
         }
         self.label.set_css_classes(&classes);
-        self.hint.set_label(&t0(hint_for(snapshot.state)));
+        let hint = if self.external_input.get() {
+            if snapshot.state == TimerState::Running {
+                MessageKey::TimerHintExternalRunning
+            } else {
+                MessageKey::TimerHintExternalIdle
+            }
+        } else {
+            hint_for(snapshot.state)
+        };
+        self.hint.set_label(&t0(hint));
     }
 }

@@ -10,6 +10,7 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Nightly builds include an aarch64 Linux tarball for musl-based systems.
+- Support for Stackmat-compatible external timers through an audio input.
 
 ## [0.5.0] — 2026-12-12
 

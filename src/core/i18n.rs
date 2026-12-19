@@ -91,6 +91,8 @@ pub enum MessageKey {
     TimerHintInspectionReady,
     TimerHintInspecting,
     TimerHintRunning,
+    TimerHintExternalIdle,
+    TimerHintExternalRunning,
     ScrambleGenerating,
     ScrambleDiagram,
     ScrambleClickToExpand,
@@ -132,6 +134,12 @@ pub enum MessageKey {
     PrefsHoldSubtitle,
     PrefsMouse,
     PrefsMouseSubtitle,
+    PrefsStackmatGroup,
+    PrefsStackmatDescription,
+    PrefsStackmat,
+    PrefsStackmatSubtitle,
+    PrefsStackmatDevice,
+    PrefsStackmatDeviceDefault,
     PrefsAppearanceTitle,
     PrefsSchemeGroup,
     PrefsTheme,
@@ -282,12 +290,13 @@ pub enum MessageKey {
     ToastSessionFileUnreadable,
     ToastSessionListUnreadable,
     ToastSettingsUnreadable,
+    ToastTimerInputFailed,
 }
 
 impl MessageKey {
     /// Every key, in declaration order: what the template generator and the
     /// catalog tests walk.
-    pub const ALL: [MessageKey; 218] = [
+    pub const ALL: [MessageKey; 227] = [
         MessageKey::AppName,
         MessageKey::AppAboutComments,
         MessageKey::AppAboutBuiltWith,
@@ -315,6 +324,8 @@ impl MessageKey {
         MessageKey::TimerHintInspectionReady,
         MessageKey::TimerHintInspecting,
         MessageKey::TimerHintRunning,
+        MessageKey::TimerHintExternalIdle,
+        MessageKey::TimerHintExternalRunning,
         MessageKey::ScrambleGenerating,
         MessageKey::ScrambleDiagram,
         MessageKey::ScrambleClickToExpand,
@@ -356,6 +367,12 @@ impl MessageKey {
         MessageKey::PrefsHoldSubtitle,
         MessageKey::PrefsMouse,
         MessageKey::PrefsMouseSubtitle,
+        MessageKey::PrefsStackmatGroup,
+        MessageKey::PrefsStackmatDescription,
+        MessageKey::PrefsStackmat,
+        MessageKey::PrefsStackmatSubtitle,
+        MessageKey::PrefsStackmatDevice,
+        MessageKey::PrefsStackmatDeviceDefault,
         MessageKey::PrefsAppearanceTitle,
         MessageKey::PrefsSchemeGroup,
         MessageKey::PrefsTheme,
@@ -506,6 +523,7 @@ impl MessageKey {
         MessageKey::ToastSessionFileUnreadable,
         MessageKey::ToastSessionListUnreadable,
         MessageKey::ToastSettingsUnreadable,
+        MessageKey::ToastTimerInputFailed,
     ];
 }
 

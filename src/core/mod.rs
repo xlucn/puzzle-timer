@@ -12,6 +12,7 @@ pub mod scramble_types;
 pub mod session;
 pub mod session_import;
 pub mod session_library;
+pub mod stackmat;
 pub mod stats;
 pub mod time;
 pub mod timer;
