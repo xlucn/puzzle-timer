@@ -1,15 +1,16 @@
 # Puzzle Timer
 
-![Puzzle Timer's icon](./data/icons/hicolor/scalable/apps/io.github.xlucn.PuzzleTimer.svg)
+Puzzle Timer is a speed cubing timer, mainly targeting GNOME desktop and mobile
+platforms in Linux (Windows build also available thanks to rust), built with
+GTK4 and libadwaita. It is based on [csTimer] (https://www.cstimer.net/)'s
+capability to generate scrambles for 200+ puzzle types. The UI is also inspired
+by csTimer, but designed to blend in with GNOME's design language.
 
-A speed cubing timer, mainly targeting Linux and designed for GNOME desktop and mobile platforms, with GTK4 and libadwaita.
-It is based on [csTimer](https://www.cstimer.net/)'s capability to generate scrambles for 200+ puzzle
-types. The UI is also inspired by csTimer, but designed to blend in with GNOME's design language.
+This app is currently in early development, and the code is written with the
+help of AI agents. See the [AI disclosure](#ai-disclosure) section for details.
 
-This app is currently in early development, and the code is written with the help of AI agents.
-
-Since 0.4.0 it is in Rust; the TypeScript version it replaced is on the `legacy` branch.
-A Vala version is planned later as a comparison.
+Since 0.4.0 the app is in Rust. There is a legacy Typescript version on the
+`legacy` branch and a Vala version only for purpose of comparison.
 
 ![Puzzle Timer's main window](docs/main-window.png)
 
@@ -24,10 +25,10 @@ The agents are given a set of design ideas and rules on startup. As the project 
 So, in short, the app is not all written by AI automatically with just a few prompts. It's an app designed by me, who relies on AI's help to implement the design. Not only that, I am constantly learning and doing research, hoping to do more coding or optimization myself.
 
 Here is what is done by me, at the current stage:
-- The design of the app, including features and UI layout.
+- The design of the app, including features and UI/UX.
 - Instructing the AI agents to write the code, in OpenCode.
 - Researching and testing the app, and providing feedback to the AI agents.
-- Some documents, currently [README.md](./README.md) and [CHANGELOG.md](./CHANGELOG.md).
+- All user-visible strings and documents, including this README.md.
 - The app icon. That is completely hand-drawn, with Inkscape and love.
 
 ## Features
