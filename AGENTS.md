@@ -260,7 +260,8 @@ src/
   icons). Meson never compiles anything itself: `src/meson.build` runs
   `cargo build --locked --bin puzzle-timer`. `builddir/` is gitignored.
 - `flatpak-builder --user --install --force-clean
-  --state-dir=builddir/flatpak packaging/flatpak/io.github.xlucn.PuzzleTimer.json`
+  --state-dir=builddir/flatpak builddir/flatpak-build
+  packaging/flatpak/io.github.xlucn.PuzzleTimer.json`
   — the local Flatpak; needs `org.gnome.Sdk//51` plus the rust-stable
   extension, and runs as `flatpak run io.github.xlucn.PuzzleTimer`.
 - `cargo run --bin scramble_sweep` — all 206 types through the default JSC
@@ -332,10 +333,10 @@ Windows build, and nothing in the repo or `cargo test` may depend on the VM.
 ## Out of scope (agreed, do not add unprompted)
 
 Bluetooth smart cubes, virtual cube, solvers, installers, and packaging beyond
-**M16** (AUR), **M17** (Flatpak) and the CI-only Windows x86_64 zip. Stackmat
-is a long-term goal (PLAN.md), not current work. **M19 (Vala)** is a comparison
-the user asked for after Rust ships; since 2026-12-06 it is a full-parity
-comparison on a branch only — `main` stays Rust, and adopting Vala is a
-separate later call. Deb and AppStream
-metadata remain closed; Flathub submission is M17's second half, after the
-local build works.
+**M16** (AUR), **M17** (Flatpak) and the CI-only Windows x86_64 zip.
+Stackmat-compatible external timers landed post-M18 for Linux audio input only
+(PLAN.md §6 `External timers`); Windows capture and USB-audio adapters stay out
+of scope for now. **M19 (Vala)** is on hold by user call 2026-12-24; it is a
+full-parity comparison on a branch only — `main` stays Rust, and adopting Vala
+is a separate later call. Deb and AppStream metadata remain closed; Flathub
+submission is M17's second half, after the local build works.

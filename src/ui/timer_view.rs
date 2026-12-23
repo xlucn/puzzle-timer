@@ -45,6 +45,7 @@ pub struct TimerView {
     font: FontSize,
     chrome_visible: Cell<bool>,
     external_input: Cell<bool>,
+    no_signal: Cell<bool>,
 }
 
 impl TimerView {
@@ -79,6 +80,7 @@ impl TimerView {
             font: FontSize::new(".timer-display"),
             chrome_visible: Cell::new(true),
             external_input: Cell::new(false),
+            no_signal: Cell::new(false),
         })
     }
 
@@ -86,6 +88,12 @@ impl TimerView {
     /// starts and stops the solve itself, so keyboard/touch wording is wrong.
     pub fn set_external_mode(&self, external: bool) {
         self.external_input.set(external);
+    }
+
+    /// Whether the external capture has gone quiet long enough to warn that
+    /// the timer, cable or input source is wrong.
+    pub fn set_no_signal(&self, no_signal: bool) {
+        self.no_signal.set(no_signal);
     }
 
     /// Hide the hint and the averages for the distraction-free timer view; the
@@ -126,8 +134,12 @@ impl TimerView {
             classes.push("expired");
         }
         self.label.set_css_classes(&classes);
-        let hint = if self.external_input.get() {
-            if snapshot.state == TimerState::Running {
+        let external = self.external_input.get();
+        let no_signal = external && self.no_signal.get();
+        let hint = if external {
+            if no_signal {
+                MessageKey::TimerHintExternalNoSignal
+            } else if snapshot.state == TimerState::Running {
                 MessageKey::TimerHintExternalRunning
             } else {
                 MessageKey::TimerHintExternalIdle
@@ -136,5 +148,10 @@ impl TimerView {
             hint_for(snapshot.state)
         };
         self.hint.set_label(&t0(hint));
+        let mut hint_classes = vec!["dim-label"];
+        if no_signal {
+            hint_classes.push("error");
+        }
+        self.hint.set_css_classes(&hint_classes);
     }
 }

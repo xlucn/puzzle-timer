@@ -50,6 +50,9 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::TimerHintRunning => Message::Text("Press any key or tap to stop"),
         MessageKey::TimerHintExternalIdle => Message::Text("Start on your timer — no inspection"),
         MessageKey::TimerHintExternalRunning => Message::Text("Stop on your timer"),
+        MessageKey::TimerHintExternalNoSignal => {
+            Message::Text("No timer signal — check the timer is on and try another input source")
+        }
         MessageKey::ScrambleGenerating => Message::Text("Generating scramble…"),
         MessageKey::ScrambleDiagram => Message::Text("Scramble diagram"),
         MessageKey::ScrambleClickToExpand => {
@@ -119,6 +122,9 @@ pub fn message(key: MessageKey) -> Message {
             "Use a QiYi or other Stackmat-compatible timer instead of the keyboard and mouse",
         ),
         MessageKey::PrefsStackmatDevice => Message::Text("Input source"),
+        MessageKey::PrefsStackmatDeviceSubtitle => Message::Text(
+            "Try another source if the timer is not detected, such as a stereo microphone instead of a digital microphone",
+        ),
         MessageKey::PrefsStackmatDeviceDefault => Message::Text("System default"),
         MessageKey::PrefsAppearanceTitle => Message::Text("Appearance"),
         MessageKey::PrefsSchemeGroup => Message::Text("Colour scheme"),

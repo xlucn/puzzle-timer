@@ -23,14 +23,15 @@ list.
 
 **Scheduled (M7–M19, decided 2026-10-05; M16 added 2026-10-06, M8 added
 2026-10-10, M18/M19 added 2026-11-10; queue reordered 2026-10-16, then again
-on 2026-11-10).** The queue is now **M18, M16, M17 and M19**: M18 is the Rust
-port, M16 and M17 package the Rust app, and M19 is the Vala comparison the
-user asked for after Rust. `v0.3.0` landed on 2026-11-10 as the last
-TypeScript/node-gtk release; that tree is frozen on branch `legacy` and is no
-longer developed. M13 landed 2026-10-22 as `0.1.0`, M15 on 2026-10-31 as a
-viable phone verdict, M8/M9/M10 on 2026-11-06, M11 on 2026-11-08 and M12 on
-2026-11-10. M14 (touch) landed on 2026-10-23, M7 (size preferences) on
-2026-10-28.
+on 2026-11-10).** M18, M16 and M17 have landed; the remaining scheduled work
+is **M17's Flathub half**. M19 is the Vala comparison the user asked for after
+Rust, put on hold on 2026-12-24. Stackmat-compatible external timers landed
+post-M18 on 2026-12-19 as a Linux audio-input feature. `v0.3.0` landed on
+2026-11-10 as the last TypeScript/node-gtk release; that tree is frozen on
+branch `legacy` and is no longer developed. M13 landed 2026-10-22 as `0.1.0`,
+M15 on 2026-10-31 as a viable phone verdict, M8/M9/M10 on 2026-11-06, M11 on
+2026-11-08 and M12 on 2026-11-10. M14 (touch) landed on 2026-10-23, M7 (size
+preferences) on 2026-10-28.
 Numbers are stable identifiers, not queue positions (§6). Three of the
 adjacencies are dependencies rather than preferences: i18n lands ahead of
 every string-heavy feature, so those are written translated instead of swept
@@ -110,13 +111,14 @@ packaging the temporary Node runtime was only ever a stopgap.
   parity with v0.3.0 on the same data files. This is the milestone that
   retires the temporary Node stage; §6 has the port surface, the module
   boundary and the engine decision.
-- **M19 — Vala comparison (scheduled after M18/M16/M17, 2026-11-10).** Build
-  the same vertical slice in Vala, with JSC through the installed vapi, and
-  compare the two ports on porting effort, build and package size,
-  maintainability and runtime behaviour. It is a comparison, not a promise to
-  ship Vala; if Vala wins, it reopens M16/M17 rather than running a second
-  app forever. Evidence and the module probe are in
-  [RUST-PORT.md](./RUST-PORT.md) §10.
+- **M19 — Vala comparison (scheduled after M18/M16/M17, 2026-11-10; on hold
+  2026-12-24).** Build the same vertical slice in Vala, with JSC through the
+  installed vapi, and compare the two ports on porting effort, build and
+  package size, maintainability and runtime behaviour. It is a comparison,
+  not a promise to ship Vala; if Vala wins, it reopens M16/M17 rather than
+  running a second app forever. Evidence and the module probe are in
+  [RUST-PORT.md](./RUST-PORT.md) §10. The user put this on hold on 2026-12-24;
+  the comparison branch and plan stay as reference.
 
 **Explicitly out of scope for now:**
 - Bluetooth smart cube support (decided: not in v1)
@@ -127,10 +129,12 @@ packaging the temporary Node runtime was only ever a stopgap.
   user swapped it). Deb and AppStream *publishing* stay closed; the metainfo
   file Flathub requires is M17's second half.
 
-**Long-term goals (added by decision, not scheduled):**
-- **Stackmat support** — `serialport` npm package + udev rule; protocol logic
-  ported from csTimer's `src/js/hardware/stackmat.js` (GPL). Input source
-  feeds `core/timer.ts`, so it is purely additive.
+**Landed post-M18 feature:**
+- **Stackmat-compatible external timers (2026-12-19, `2518a61`).** The
+  timer's 1200-baud serial protocol is decoded from a 3.5 mm audio input
+  through PipeWire/PulseAudio; no `serialport` package or udev rule. See
+  `### External timers` in §6. Windows capture and USB-audio adapters are out
+  of scope for now.
 
 ---
 
@@ -587,7 +591,9 @@ Each milestone ends with a runnable app.
 Blocks are in **execution order, not numeric order**. Milestone numbers are
 stable identifiers from here on — they are about to appear in tag messages
 and changelog entries, so renumbering (done twice already) is no longer free.
-The queue is **M17 (Flathub) → M19 (Vala)**; M13 landed on 2026-10-22
+The queue is **M17 (Flathub)**; M19 (Vala) is on hold by user call
+2026-12-24, and stackmat landed post-M18 as an external-timer feature on
+2026-12-19. M13 landed on 2026-10-22
 as `v0.1.0`, M14 on 2026-10-23, M7 on 2026-10-28, **M15 on 2026-10-31**,
 **M8, M9 and M10 on 2026-11-06**, **M11 on 2026-11-08**, **M16 on
 2026-11-16** and **M18 on 2026-11-14** (tagged `v0.4.0`), and the landed
@@ -614,9 +620,10 @@ M0–M6 log closes the section. A number never moves: only the queue does.
 | **M16** | AUR package: `puzzle-timer-git` PKGBUILD tracking `main`, system JavaScriptCore, Meson install of binary, entry, icons and catalogs | `makepkg -si` installs it and `/usr/bin/puzzle-timer` launches from outside the source tree — **landed 2026-11-16; published to the AUR 2026-11-18** |
 | **M17** | Flatpak: `org.gnome.Platform//51` (system GTK, libadwaita and JSC), Meson build, local user install first; Flathub later with AppStream metainfo and vendored crates | `flatpak run io.github.xlucn.PuzzleTimer` launches with the app icon, 中文 and a recorded solve that survives a restart — **local build and CI landed 2026-11-20; the Flathub half and the user checkpoint are open** |
 | **M18** | Rust port of the v0.3.0 app, same UI, features, data paths and catalogs | `v0.4.0` tagged with the parity audit closed — **landed 2026-11-14; closed 2026-11-18** |
-| **M19** | Vala port to full feature and UI parity, built on a branch against the same data directory **for comparison only** | The parity gate in the M19 block passes and the comparison is recorded; `main` stays Rust — **open; full-parity comparison since 2026-12-05** |
+| **M19** | Vala port to full feature and UI parity, built on a branch against the same data directory **for comparison only** | The parity gate in the M19 block passes and the comparison is recorded; `main` stays Rust — **on hold since 2026-12-24; full-parity comparison plan since 2026-12-05** |
 
-**Post-MVP backlog:** stackmat (§1), then packaging beyond M16/M17 (deb).
+**Post-MVP backlog:** packaging beyond M16/M17 (deb). Stackmat-compatible
+external timers landed post-M18 on 2026-12-19.
 
 ### M13 — landed 2026-10-22 (release readiness)
 
@@ -1597,6 +1604,7 @@ flatpak install --user flathub org.gnome.Sdk//51 \
     org.freedesktop.Sdk.Extension.rust-stable//26.08
 flatpak-builder --user --install --force-clean \
     --state-dir=builddir/flatpak \
+    builddir/flatpak-build \
     packaging/flatpak/io.github.xlucn.PuzzleTimer.json
 flatpak run io.github.xlucn.PuzzleTimer
 ```
@@ -2053,12 +2061,78 @@ split, the borrow checker over callback-heavy UI and session code, the
 measured V8/Chakra Windows builds, and an already-frozen data format. Vala
 has to beat those on UI friction and package size, not only on the module.
 
+### External timers — landed 2026-12-19 (post-M18 feature)
+
+**Why audio, not serial.** The user's QiYi timer has a 3.5 mm Stackmat output.
+The host has no serial port; the timer's signal is captured through the laptop
+combo jack's analog microphone input and decoded in pure Rust from 48 kHz
+mono PCM. A USB audio adapter was tried and parked: its coupling, filtering
+and ringing distort the 1200-baud waveform, and adapter-specific DSP is not
+worth it. A splitter that routes the timer to the microphone side is required
+on the combo jack.
+
+**Implementation (`2518a61`, 2026-12-19):**
+
+- `core/stackmat.rs` — pure decoder: rail tracking, hysteresis, 1200-baud 8N1
+  UART sampling and 10-byte packet validation; tests cover clean, clipped,
+  noisy, chunked and silent input.
+- `platform/stackmat.rs` — `pactl` source listing, `pw-record` → `parec` →
+  `parecord` fallback, 16-bit mono 48 kHz capture thread and `async_channel`
+  events; dropping the capture stops the recorder. Under `FLATPAK_ID`,
+  `parec`/`parecord` come first because the runtime's `pw-record` cannot
+  connect to a native PipeWire socket from the sandbox; a recorder that exits
+  immediately is skipped for the next one.
+- `core/timer.rs` — external packet mode: a running packet starts/updates the
+  solve, a non-zero idle packet stops and records the timer's displayed time,
+  and a zero idle packet resets; extrapolation between packets is capped at
+  250 ms.
+- `ui/timer_flow.rs`, `timer_view.rs`, `preferences.rs` — enable switch, input
+  source chooser persisted as `stackmatInput` / `stackmatDevice`, hint line
+  and error toast. External mode bypasses WCA inspection and sound cues, and
+  ignores keyboard/mouse/touch start and stop.
+- `en.rs`, `po/zh_CN.po`, catalog tests and the Unreleased CHANGELOG entry.
+
+**Hardware evidence.** The timer, cable and splitter decode idle and running
+packets on the combo jack. The apparent failure was the input source: the
+desktop default was `alsa_input.pci-0000_64_00.6.HiFi__Mic1__source`
+(Digital Microphone), while the jack is on `Mic2__source` (Stereo
+Microphone). Selecting Mic2 and recording mono 48 kHz reproduced decoding
+from the app's exact capture command. Firefox/csTimer had the same wrong
+source. The timer sends packets about ten times a second and powers off after
+ten minutes idle. Capture volume at 63/63 clips with Mic Boost 3/3; decoding
+still works, and lowering gain is optional.
+
+**Follow-up (2026-12-24, working tree):**
+
+- Preferences input-source subtitle tells the user to try another source if
+  the timer is not detected, such as a stereo microphone instead of a digital
+  microphone. The Input source ComboRow uses a custom ellipsizing label
+  factory so long selected source names fill the dropdown button and only
+  truncate when the row has no more room (libadwaita's default factory caps
+  labels at 20 characters).
+- The timer hint warns "No timer signal …" after three seconds without a
+  packet and clears on the next packet.
+- `docs/external-timer.md` is linked from the README as the setup and
+  troubleshooting guide.
+- **Live hardware checkpoint (2026-12-24):** native debug app on Xephyr used
+  `pw-record` pinned to Mic2, recorded a 1.789 s solve to an isolated data
+  directory, and the user confirmed the no-signal warning cleared while the
+  timer was on. The Flatpak first reproduced the `pw-record` sandbox failure
+  (`Host is down`, capture ended); after the PulseAudio-first fix it used
+  `parec`, received the timer stream and recorded a 1.693 s solve in the
+  sandbox data directory. Both runs bypassed inspection and saved the timer's
+  exact displayed time. The Flatpak test data was restored afterwards.
+- Windows capture is not added; USB-audio adapters stay unsupported. M19 is on
+  hold.
+
 ### After M18 — ideas held for the port's exit
 
 Invariant 10 parks new features until M18 is out, so ideas land here with the
 design already checked against the code, and are not implemented early.
 
-- **Click the scramble to read it full-window** (2026-11-18, user idea). Long
+- **Click the scramble to read it full-window** (2026-11-18, user idea;
+  **landed in v0.5.0** as click/tap-to-expand in `ui/scramble_panel.rs` and
+  `App::toggle_scramble_expanded`). Long
   scrambles (7x7's 100 moves, megaminx) already scroll, but inside a
   `scramble_max_height` slot of 90–240 px (`core/layout.rs`), so only two or
   three lines are visible. Clicking the text would give the panel the whole
@@ -2707,9 +2781,13 @@ Evidence:
   length, the pre-scramble (a preference through the module's `preScr`
   global) and the fast 4x4 switch, the UI reads English or Chinese through
   gettext catalogs, a csTimer file imports into sessions and exports back
-  out, and Statistics has Summary and Charts tabs. **The queue is
-  M17 (Flatpak's Flathub half) → M19 (a full-parity Vala comparison on a
-  branch; `main` stays Rust, 2026-12-06).** M13 is out of the queue: it landed
+  out, and Statistics has Summary and Charts tabs. **The queue is M17
+  (Flatpak's Flathub half); M19 (a full-parity Vala comparison on a branch;
+  `main` stays Rust, 2026-12-06) is on hold by user call 2026-12-24.**
+  Stackmat-compatible external-timer support landed post-M18 in `2518a61`
+  (2026-12-19), with the Preferences tip, no-signal hint and
+  `docs/external-timer.md` follow-up awaiting live-test review. M13 is out of
+  the queue: it landed
   2026-10-22 as `v0.1.0`;
   M14 (touch input) joined it on 2026-10-23, M7 (size preferences) on
   2026-10-28, and M15 (phone verdict) on 2026-10-31.
@@ -2744,6 +2822,18 @@ Evidence:
 
 ### The last landed milestones
 
+- **External timers landed 2026-12-19 (`2518a61`).** What a cold session
+  needs: capture is Linux audio input through `pactl` and
+  `pw-record`/`parec`/`parecord`, not serial/udev; the timer's 3.5 mm signal
+  works on the combo jack's Stereo Microphone input, while USB audio adapters
+  are deliberately unsupported. Preferences store
+  `stackmatInput`/`stackmatDevice`; external packets own start/stop and bypass
+  WCA inspection. The Preferences tip, no-signal hint and
+  `docs/external-timer.md` are in the working tree. Live desktop and Flatpak
+  hardware runs on 2026-12-24 both recorded a timer-reported solve; the
+  Flatpak run also fixed the sandbox's `pw-record` failure by preferring
+  `parec`/`parecord` under `FLATPAK_ID` and retrying when a recorder exits
+  immediately.
 - **`v0.5.0` shipped 2026-12-12 — the packaging release.** What a cold
   session needs: Meson installs the binary, entry, icons, catalogs and
   metainfo; AUR carries `puzzle-timer-git`; CI publishes Linux tarballs
@@ -2752,7 +2842,7 @@ Evidence:
   user-visible set is the changelog's: the type-aware scramble chooser,
   expandable scramble text, the layout rework, the refreshed icon, the image
   toggle that no longer regenerates the scramble, and the narrow statistics
-  dialog fixes. Still open: M17's Flathub half and M19.
+  dialog fixes. Still open: M17's Flathub half; M19 is on hold (2026-12-24).
 - **M18 landed 2026-11-14 — the Rust port, `v0.4.0`.** What a cold session
   needs: `main` is Rust (gtk4 0.11 / libadwaita 0.9, JSC 6 behind
   `src/scramble/`), `legacy` is frozen at v0.3.0, and §6 M18 has the parity
@@ -2836,7 +2926,8 @@ Evidence:
   (keyboard, Xephyr `:99`) is in `tools/README.md` → Recipes.
   **Next milestone: M8 (scramble type options)** — see §6. M9–M12, M16 and
   M17 are scheduled but deferred, not dropped. The still-unscheduled backlog
-  is stackmat and packaging beyond M16/M17 (Flatpak, deb); those stay closed
+  was stackmat and packaging beyond M16/M17 (Flatpak, deb); stackmat later
+  landed post-M18 on 2026-12-19 (`### External timers`), and deb stays closed
   (§1).
   Still open from earlier user calls: the diagram's thin outlines read
   low-contrast on the dark theme (accepted for now, noted in a code

@@ -93,6 +93,7 @@ pub enum MessageKey {
     TimerHintRunning,
     TimerHintExternalIdle,
     TimerHintExternalRunning,
+    TimerHintExternalNoSignal,
     ScrambleGenerating,
     ScrambleDiagram,
     ScrambleClickToExpand,
@@ -139,6 +140,7 @@ pub enum MessageKey {
     PrefsStackmat,
     PrefsStackmatSubtitle,
     PrefsStackmatDevice,
+    PrefsStackmatDeviceSubtitle,
     PrefsStackmatDeviceDefault,
     PrefsAppearanceTitle,
     PrefsSchemeGroup,
@@ -296,7 +298,7 @@ pub enum MessageKey {
 impl MessageKey {
     /// Every key, in declaration order: what the template generator and the
     /// catalog tests walk.
-    pub const ALL: [MessageKey; 227] = [
+    pub const ALL: [MessageKey; 229] = [
         MessageKey::AppName,
         MessageKey::AppAboutComments,
         MessageKey::AppAboutBuiltWith,
@@ -326,6 +328,7 @@ impl MessageKey {
         MessageKey::TimerHintRunning,
         MessageKey::TimerHintExternalIdle,
         MessageKey::TimerHintExternalRunning,
+        MessageKey::TimerHintExternalNoSignal,
         MessageKey::ScrambleGenerating,
         MessageKey::ScrambleDiagram,
         MessageKey::ScrambleClickToExpand,
@@ -372,6 +375,7 @@ impl MessageKey {
         MessageKey::PrefsStackmat,
         MessageKey::PrefsStackmatSubtitle,
         MessageKey::PrefsStackmatDevice,
+        MessageKey::PrefsStackmatDeviceSubtitle,
         MessageKey::PrefsStackmatDeviceDefault,
         MessageKey::PrefsAppearanceTitle,
         MessageKey::PrefsSchemeGroup,

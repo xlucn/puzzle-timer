@@ -92,7 +92,7 @@ fn parse_pactl_sources(text: &str) -> Vec<InputSource> {
     sources
 }
 
-fn recorder_commands(device: &str) -> Vec<(&'static str, Vec<String>)> {
+fn recorder_commands(device: &str, flatpak: bool) -> Vec<(&'static str, Vec<String>)> {
     let mut pipewire = Vec::new();
     if !device.is_empty() {
         pipewire.push("--target".to_string());
@@ -131,25 +131,50 @@ fn recorder_commands(device: &str) -> Vec<(&'static str, Vec<String>)> {
         .map(|value| value.to_string()),
     );
 
-    vec![
-        ("pw-record", pipewire),
-        ("parec", pulse.clone()),
-        ("parecord", pulse),
-    ]
+    let pipewire = ("pw-record", pipewire);
+    let parec = ("parec", pulse.clone());
+    let parecord = ("parecord", pulse);
+    // Flatpak exposes only PulseAudio's socket; pw-record is present in the
+    // runtime but cannot connect to a native PipeWire socket from the sandbox.
+    if flatpak {
+        vec![parec, parecord, pipewire]
+    } else {
+        vec![pipewire, parec, parecord]
+    }
 }
 
 fn spawn_recorder(device: &str) -> Result<(Child, &'static str), String> {
+    let flatpak = std::env::var_os("FLATPAK_ID").is_some();
     let mut failures = Vec::new();
-    for (program, args) in recorder_commands(device) {
-        match Command::new(program)
+    for (program, args) in recorder_commands(device, flatpak) {
+        let mut child = match Command::new(program)
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
         {
-            Ok(child) => return Ok((child, program)),
-            Err(error) => failures.push(format!("{program}: {error}")),
+            Ok(child) => child,
+            Err(error) => {
+                failures.push(format!("{program}: {error}"));
+                continue;
+            }
+        };
+        // A recorder present in the runtime can still exit before opening the
+        // stream; give it a moment so the next backend gets a turn.
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                failures.push(format!("{program}: exited with {status}"));
+                continue;
+            }
+            Ok(None) => return Ok((child, program)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                failures.push(format!("{program}: {error}"));
+                continue;
+            }
         }
     }
     Err(format!(
@@ -330,7 +355,7 @@ Source #6607
 
     #[test]
     fn recorders_use_the_requested_source_and_mono_48k() {
-        let commands = recorder_commands("alsa_input.test");
+        let commands = recorder_commands("alsa_input.test", false);
         assert!(commands.iter().any(|(program, args)| {
             *program == "pw-record"
                 && args
@@ -343,5 +368,14 @@ Source #6607
                 && args.iter().any(|arg| arg == "--device=alsa_input.test")
                 && args.iter().any(|arg| arg == "--channels=1")
         }));
+        assert_eq!(commands[0].0, "pw-record");
+    }
+
+    #[test]
+    fn flatpak_prefers_the_pulse_recorders() {
+        let commands = recorder_commands("alsa_input.test", true);
+        assert_eq!(commands[0].0, "parec");
+        assert_eq!(commands[1].0, "parecord");
+        assert_eq!(commands[2].0, "pw-record");
     }
 }

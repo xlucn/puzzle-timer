@@ -237,6 +237,10 @@ struct App {
     timer_input: RefCell<Option<StackmatCapture>>,
     /// Changes whenever the capture is replaced; stale event streams stop.
     timer_input_epoch: Cell<u64>,
+    /// Last packet time for the current capture, in `now_ms()` units.
+    timer_input_last_packet: Cell<Option<f64>>,
+    /// Whether the timer hint is showing the no-signal warning.
+    timer_input_no_signal: Cell<bool>,
 }
 
 pub fn load_css() {

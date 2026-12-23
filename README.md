@@ -35,6 +35,7 @@ Here is what is done by me, at the current stage:
 
 - **Adaptive layout**: Designed to fit portrait and landscape windows of desktop and mobile devices.
 - **Timer**: Start and stop with keyboard, mouse or touch screen.
+- **Stackmat**: Stackmat-compatible timers through a 3.5 mm audio input ([setup guide](docs/external-timer.md)).
 - **Inspection**: WCA compliant 15-second inspection.
 - **Scrambles**: 200+ puzzle types supported by [csTimer](https://cstimer.net) (Thanks!),
   including WCA puzzles:

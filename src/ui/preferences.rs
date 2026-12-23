@@ -216,12 +216,46 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         .unwrap_or(0) as u32;
     let labels: Vec<&str> = source_labels.iter().map(String::as_str).collect();
     let source_model = gtk::StringList::new(&labels);
+    // AdwComboRow's default factory caps labels at 20 characters, truncating
+    // long input-source names even when the row has room for them. A custom
+    // ellipsizing label uses all the room the row can spare and only shortens
+    // the text when the dialog is too narrow.
+    let source_factory = gtk::SignalListItemFactory::new();
+    source_factory.connect_setup(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let label = gtk::Label::builder()
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        item.set_child(Some(&label));
+    });
+    source_factory.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let Some(label) = item.child().and_downcast::<gtk::Label>() else {
+            return;
+        };
+        let Some(source) = item.item().and_downcast::<gtk::StringObject>() else {
+            return;
+        };
+        label.set_label(&source.string());
+    });
+    source_factory.connect_teardown(|_, item| {
+        if let Some(item) = item.downcast_ref::<gtk::ListItem>() {
+            item.set_child(gtk::Widget::NONE);
+        }
+    });
     let stackmat_device = adw::ComboRow::builder()
         .title(t0(MessageKey::PrefsStackmatDevice))
-        .model(&source_model)
-        .selected(selected_source)
+        .subtitle(t0(MessageKey::PrefsStackmatDeviceSubtitle))
         .sensitive(prefs.stackmat_input)
         .build();
+    stackmat_device.set_factory(Some(&source_factory));
+    stackmat_device.set_model(Some(&source_model));
+    stackmat_device.set_selected(selected_source);
     {
         let app = app.slot.clone();
         let stackmat_device = stackmat_device.clone();

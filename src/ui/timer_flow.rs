@@ -1,5 +1,9 @@
 use super::*;
 
+/// The timer sends about ten packets a second while it is powered on; three
+/// seconds of silence means the timer is off, unplugged or on another source.
+const TIMER_SIGNAL_TIMEOUT_MS: f64 = 3_000.0;
+
 impl App {
     pub(super) fn on_solved(&self, elapsed_ms: f64, penalty: Option<crate::core::time::Penalty>) {
         let scramble = self.feed.borrow().state().scramble.unwrap_or_default();
@@ -127,6 +131,9 @@ impl App {
             .borrow_mut()
             .set_external_mode(prefs.stackmat_input, now_ms());
         self.timer_view.set_external_mode(prefs.stackmat_input);
+        self.timer_view.set_no_signal(false);
+        self.timer_input_last_packet.set(None);
+        self.timer_input_no_signal.set(false);
         self.ensure_ticking();
 
         // Retire the old stream before starting a new one. Its pending event
@@ -155,6 +162,26 @@ impl App {
                         app.on_timer_input_event(epoch, event);
                     }
                 });
+
+                let timeout_slot = self.slot.clone();
+                glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+                    let Some(app) = timeout_slot.borrow().clone() else {
+                        return glib::ControlFlow::Break;
+                    };
+                    if app.timer_input_epoch.get() != epoch || app.timer_input.borrow().is_none() {
+                        return glib::ControlFlow::Break;
+                    }
+                    let silent = app
+                        .timer_input_last_packet
+                        .get()
+                        .is_none_or(|at| now_ms() - at >= TIMER_SIGNAL_TIMEOUT_MS);
+                    if silent != app.timer_input_no_signal.get() {
+                        app.timer_input_no_signal.set(silent);
+                        app.timer_view.set_no_signal(silent);
+                        app.render_frame();
+                    }
+                    glib::ControlFlow::Continue
+                });
             }
             Err(detail) => {
                 eprintln!("[stackmat] {detail}");
@@ -169,12 +196,20 @@ impl App {
         }
         match event {
             StackmatEvent::Packet(packet) => {
-                self.timer.borrow_mut().external_packet(packet, now_ms());
+                let now = now_ms();
+                self.timer_input_last_packet.set(Some(now));
+                if self.timer_input_no_signal.replace(false) {
+                    self.timer_view.set_no_signal(false);
+                }
+                self.timer.borrow_mut().external_packet(packet, now);
                 self.ensure_ticking();
             }
             StackmatEvent::Error(detail) => {
                 eprintln!("[stackmat] {detail}");
+                self.timer_input_no_signal.set(false);
+                self.timer_view.set_no_signal(false);
                 *self.timer_input.borrow_mut() = None;
+                self.ensure_ticking();
                 self.toast_timer_input_failed();
             }
         }

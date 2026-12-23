@@ -139,6 +139,7 @@ repository root:
 ```sh
 flatpak-builder --user --install --force-clean \
     --state-dir=builddir/flatpak \
+    builddir/flatpak-build \
     packaging/flatpak/io.github.xlucn.PuzzleTimer.json
 flatpak run io.github.xlucn.PuzzleTimer
 ```
