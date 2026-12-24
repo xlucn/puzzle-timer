@@ -5,6 +5,7 @@
 //! apply. A language change cannot reach widgets that were built with `t()`,
 //! so it is saved and announced as taking effect on the next start.
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -193,29 +194,29 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         .active(prefs.stackmat_input)
         .build();
 
-    let mut source_names = vec![String::new()];
-    let mut source_labels = vec![t0(MessageKey::PrefsStackmatDeviceDefault)];
-    for source in input_sources() {
-        if source_names.iter().any(|name| name == &source.name) {
-            continue;
-        }
-        source_names.push(source.name);
-        source_labels.push(source.description);
-    }
-    if !prefs.stackmat_device.is_empty()
-        && !source_names
-            .iter()
-            .any(|name| name == &prefs.stackmat_device)
-    {
-        source_names.push(prefs.stackmat_device.clone());
-        source_labels.push(prefs.stackmat_device.clone());
+    // Start with the default and the saved device so the dialog opens without
+    // waiting for `pactl`; the full source list is filled in off the main
+    // thread below.
+    let source_names = Rc::new(RefCell::new(vec![String::new()]));
+    let source_labels = Rc::new(RefCell::new(vec![t0(
+        MessageKey::PrefsStackmatDeviceDefault,
+    )]));
+    if !prefs.stackmat_device.is_empty() {
+        source_names
+            .borrow_mut()
+            .push(prefs.stackmat_device.clone());
+        source_labels
+            .borrow_mut()
+            .push(prefs.stackmat_device.clone());
     }
     let selected_source = source_names
+        .borrow()
         .iter()
         .position(|name| name == &prefs.stackmat_device)
         .unwrap_or(0) as u32;
-    let labels: Vec<&str> = source_labels.iter().map(String::as_str).collect();
-    let source_model = gtk::StringList::new(&labels);
+    let labels: Vec<String> = source_labels.borrow().clone();
+    let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let source_model = gtk::StringList::new(&label_refs);
     // AdwComboRow's default factory caps labels at 20 characters, truncating
     // long input-source names even when the row has room for them. A custom
     // ellipsizing label uses all the room the row can spare and only shortens
@@ -278,10 +279,16 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
             }
         });
     }
+    let updating_sources = Rc::new(Cell::new(false));
     {
         let app = app.slot.clone();
+        let source_names = Rc::clone(&source_names);
+        let updating_sources = Rc::clone(&updating_sources);
         stackmat_device.connect_selected_notify(move |row| {
-            let Some(name) = source_names.get(row.selected() as usize).cloned() else {
+            if updating_sources.get() {
+                return;
+            }
+            let Some(name) = source_names.borrow().get(row.selected() as usize).cloned() else {
                 return;
             };
             if let Some(app) = app.borrow().clone() {
@@ -295,6 +302,61 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
                 }
             }
         });
+    }
+    {
+        let (sender, receiver) = async_channel::bounded(1);
+        if let Err(error) = std::thread::Builder::new()
+            .name("audio-sources".into())
+            .spawn(move || {
+                let _ = sender.send_blocking(input_sources());
+            })
+        {
+            eprintln!("[stackmat] could not list audio sources: {error}");
+        } else {
+            let row = stackmat_device.downgrade();
+            let model = source_model.clone();
+            let source_names = Rc::clone(&source_names);
+            let source_labels = Rc::clone(&source_labels);
+            let updating_sources = Rc::clone(&updating_sources);
+            glib::spawn_future_local(async move {
+                let Ok(available) = receiver.recv().await else {
+                    return;
+                };
+                let Some(row) = row.upgrade() else {
+                    return;
+                };
+                let current = row.selected() as usize;
+                let current_name = source_names
+                    .borrow()
+                    .get(current)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut new_names = vec![String::new()];
+                let mut new_labels = vec![t0(MessageKey::PrefsStackmatDeviceDefault)];
+                for source in available {
+                    if new_names.iter().any(|name| name == &source.name) {
+                        continue;
+                    }
+                    new_names.push(source.name);
+                    new_labels.push(source.description);
+                }
+                if !current_name.is_empty() && !new_names.contains(&current_name) {
+                    new_names.push(current_name.clone());
+                    new_labels.push(current_name.clone());
+                }
+                let selected = new_names
+                    .iter()
+                    .position(|name| name == &current_name)
+                    .unwrap_or(0) as u32;
+                updating_sources.set(true);
+                let labels: Vec<&str> = new_labels.iter().map(String::as_str).collect();
+                model.splice(0, model.n_items(), &labels);
+                row.set_selected(selected);
+                updating_sources.set(false);
+                *source_names.borrow_mut() = new_names;
+                *source_labels.borrow_mut() = new_labels;
+            });
+        }
     }
     stackmat_group.add(&stackmat);
     stackmat_group.add(&stackmat_device);
