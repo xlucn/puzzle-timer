@@ -37,7 +37,8 @@ pub struct Rolling {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Activity {
-    /// Every day with at least one dated solve, oldest first.
+    /// Every day up to today with at least one dated solve, oldest first.
+    /// Future-dated solves are omitted from the summary buckets.
     pub days: Vec<DayBucket>,
     /// Today's bucket, zero-filled when nothing was recorded today.
     pub today: DayBucket,
@@ -75,6 +76,9 @@ fn rolling(days: &[DayBucket], today_start: f64, span: i64) -> Rolling {
         if day.start_ms < from {
             continue;
         }
+        if day.start_ms > today_start {
+            break;
+        }
         solves += day.count;
         active_days += 1;
     }
@@ -108,10 +112,15 @@ pub fn activity(solves: &[Solve], now: f64) -> Activity {
         }
     }
 
-    let days: Vec<DayBucket> = buckets.values().cloned().collect();
     let today_start = day_start(now);
-    let today = buckets
-        .get(&(today_start as i64))
+    let days: Vec<DayBucket> = buckets
+        .into_iter()
+        .filter(|(start_ms, _)| *start_ms <= today_start as i64)
+        .map(|(_, day)| day)
+        .collect();
+    let today = days
+        .iter()
+        .find(|day| day.start_ms == today_start)
         .cloned()
         .unwrap_or_else(|| empty_day(today_start));
 
@@ -136,13 +145,17 @@ pub fn activity(solves: &[Solve], now: f64) -> Activity {
 
     // A streak is still "current" when yesterday was active and today has not
     // been recorded yet; it breaks only once a whole day has passed.
-    let mut cursor = if buckets.contains_key(&(today_start as i64)) {
+    let has_day = |start_ms: f64| {
+        days.binary_search_by_key(&(start_ms as i64), |day| day.start_ms as i64)
+            .is_ok()
+    };
+    let mut cursor = if has_day(today_start) {
         today_start
     } else {
         shift_days(today_start, -1)
     };
     let mut current_streak = 0;
-    while buckets.contains_key(&(cursor as i64)) {
+    while has_day(cursor) {
         current_streak += 1;
         cursor = shift_days(cursor, -1);
     }
@@ -197,7 +210,10 @@ pub struct Heatmap {
 /// The levels are scaled against the busiest day **inside** the map, so an
 /// ancient 500-solve day cannot flatten the recent colours.
 pub fn heatmap(stats: &Activity, now: f64, weeks: usize) -> Heatmap {
-    let columns = weeks.max(1);
+    // Bound the grid so a malformed caller cannot overflow the shift delta or
+    // ask for an unbounded allocation. Ten years is far beyond any UI size.
+    const MAX_HEATMAP_WEEKS: usize = 520;
+    let columns = weeks.clamp(1, MAX_HEATMAP_WEEKS);
     let counts: BTreeMap<i64, usize> = stats
         .days
         .iter()
@@ -210,22 +226,19 @@ pub fn heatmap(stats: &Activity, now: f64, weeks: usize) -> Heatmap {
     let weekday = (weekday(today_start) as usize + 6) % 7;
     let first_monday = shift_days(today_start, -(((columns - 1) * 7) as i32) - weekday as i32);
 
-    let mut max_count = 0;
-    for column in 0..columns {
-        for day in 0..7 {
-            let start_ms = shift_days(first_monday, (column * 7 + day) as i32);
-            if start_ms > today_start {
-                continue;
-            }
-            max_count = max_count.max(counts.get(&(start_ms as i64)).copied().unwrap_or(0));
-        }
-    }
+    let max_count = stats
+        .days
+        .iter()
+        .filter(|day| day.start_ms >= first_monday && day.start_ms <= today_start)
+        .map(|day| day.count)
+        .max()
+        .unwrap_or(0);
 
     let mut result = Vec::with_capacity(columns);
-    for column in 0..columns {
+    let mut start_ms = first_monday;
+    for _ in 0..columns {
         let mut week = Vec::with_capacity(7);
-        for day in 0..7 {
-            let start_ms = shift_days(first_monday, (column * 7 + day) as i32);
+        for _ in 0..7 {
             let in_range = start_ms <= today_start;
             let count = counts.get(&(start_ms as i64)).copied().unwrap_or(0);
             let level = if !in_range || count == 0 || max_count == 0 {
@@ -242,6 +255,7 @@ pub fn heatmap(stats: &Activity, now: f64, weeks: usize) -> Heatmap {
                 level,
                 in_range,
             });
+            start_ms = shift_days(start_ms, 1);
         }
         result.push(week);
     }
@@ -352,6 +366,20 @@ mod tests {
             Some("2026-11-02")
         );
         assert_eq!(stats.best_day.as_ref().map(|day| day.count), Some(3));
+    }
+
+    #[test]
+    fn keeps_future_dated_solves_out_of_the_rolling_windows() {
+        let solves = [
+            solve(1, local(2026, 11, 7, 12)),
+            solve(2, local(2026, 11, 8, 12)),
+            solve(3, local(2026, 11, 9, 12)),
+            solve(4, local(2026, 12, 8, 12)),
+        ];
+        let stats = activity(&solves, now());
+        assert_eq!(stats.last7.solves, 2);
+        assert_eq!(stats.last30.solves, 2);
+        assert_eq!(stats.last7.active_days, 2);
     }
 
     #[test]
