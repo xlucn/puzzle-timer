@@ -247,7 +247,7 @@ pub fn trend(times: &[f64]) -> Option<Trend> {
                     let delta = (best.abs() * f64::EPSILON).max(f64::MIN_POSITIVE);
                     plot_min_ms = best;
                     plot_max_ms = best + delta;
-                    if !(plot_max_ms > plot_min_ms) {
+                    if plot_max_ms.partial_cmp(&plot_min_ms) != Some(std::cmp::Ordering::Greater) {
                         plot_min_ms = best - delta;
                     }
                 }
