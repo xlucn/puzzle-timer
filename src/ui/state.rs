@@ -191,6 +191,13 @@ impl AppState {
         let store = Rc::clone(&self.store);
         let clock = Rc::clone(&self.save_clock);
         let save_id = id.to_string();
+        // Seeding does not emit a Session change, so queue the imported solves
+        // explicitly: otherwise they would only reach disk if the user later
+        // edited that session.
+        store
+            .borrow_mut()
+            .schedule_save(&save_id, session.borrow().solves());
+        arm_save(&store, &clock);
         session.borrow_mut().subscribe(move |_change, solves| {
             store.borrow_mut().schedule_save(&save_id, solves);
             arm_save(&store, &clock);
