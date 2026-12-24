@@ -85,6 +85,16 @@ pub const MIN_DIAGRAM_SCALE: f64 = 0.5;
 /// Spin-row step for every size multiplier.
 pub const SIZE_SCALE_STEP: f64 = 0.05;
 
+/// Caps on the two free-text preferences, applied after trimming. Both are
+/// normally tiny; the limit keeps a hand-edited or corrupt file from feeding
+/// an enormous string into the UI or the scramble request.
+pub const MAX_PRE_SCRAMBLE_LENGTH: usize = 1024;
+pub const MAX_STACKMAT_DEVICE_LENGTH: usize = 256;
+
+fn bounded_text(text: &str, max_chars: usize) -> String {
+    text.chars().take(max_chars).collect()
+}
+
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -140,7 +150,7 @@ pub fn normalize_preferences(value: Option<&Value>) -> Preferences {
     };
 
     let pre_scramble = match raw.get("preScramble").and_then(Value::as_str) {
-        Some(text) => text.trim().to_string(),
+        Some(text) => bounded_text(text.trim(), MAX_PRE_SCRAMBLE_LENGTH),
         None => defaults.pre_scramble.clone(),
     };
 
@@ -153,7 +163,7 @@ pub fn normalize_preferences(value: Option<&Value>) -> Preferences {
     let stackmat_device = raw
         .get("stackmatDevice")
         .and_then(Value::as_str)
-        .map(|text| text.trim().to_string())
+        .map(|text| bounded_text(text.trim(), MAX_STACKMAT_DEVICE_LENGTH))
         .unwrap_or_default();
 
     // Non-finite scales fall back to "unchanged"; everything else is clamped,
@@ -274,6 +284,21 @@ mod tests {
         );
         // A non-string hand edit falls back instead of taking the file down.
         assert_eq!(normalize(json!({ "preScramble": 42 })).pre_scramble, "");
+    }
+
+    #[test]
+    fn caps_oversized_preference_text_by_characters() {
+        let pre = "⇄".repeat(MAX_PRE_SCRAMBLE_LENGTH + 10);
+        let device = "d".repeat(MAX_STACKMAT_DEVICE_LENGTH + 10);
+        let prefs = normalize(json!({
+            "preScramble": pre,
+            "stackmatDevice": device,
+        }));
+        assert_eq!(prefs.pre_scramble.chars().count(), MAX_PRE_SCRAMBLE_LENGTH);
+        assert_eq!(
+            prefs.stackmat_device.chars().count(),
+            MAX_STACKMAT_DEVICE_LENGTH
+        );
     }
 
     #[test]

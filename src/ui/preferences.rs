@@ -15,8 +15,8 @@ use libadwaita::prelude::*;
 
 use crate::core::i18n::{LANGUAGES, Language, MessageKey, t0};
 use crate::core::preferences::{
-    ColorScheme, HOLD_THRESHOLD_STEP_MS, MAX_HOLD_THRESHOLD_MS, MAX_SIZE_SCALE, MIN_DIAGRAM_SCALE,
-    MIN_HOLD_THRESHOLD_MS, MIN_SIZE_SCALE, SIZE_SCALE_STEP,
+    ColorScheme, HOLD_THRESHOLD_STEP_MS, MAX_HOLD_THRESHOLD_MS, MAX_PRE_SCRAMBLE_LENGTH,
+    MAX_SIZE_SCALE, MIN_DIAGRAM_SCALE, MIN_HOLD_THRESHOLD_MS, MIN_SIZE_SCALE, SIZE_SCALE_STEP,
 };
 use crate::platform::stackmat::input_sources;
 
@@ -511,6 +511,7 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         .text(prefs.pre_scramble.clone())
         .show_apply_button(true)
         .build();
+    pre_scramble.set_max_length(MAX_PRE_SCRAMBLE_LENGTH as i32);
     // Committed on Enter, on the apply button (the touch path) or when the
     // dialog closes — not per keystroke, which would regenerate the scramble
     // for every letter typed.
