@@ -108,23 +108,23 @@ A Flatpak can be built and installed locally from the manifest in
 
 | | |
 | :---: | :---: |
-| ![Main window](docs/desktop-main-window.png)<br>Main window | ![Scramble type chooser](docs/desktop-type-chooser.png)<br>Scramble type chooser |
-| ![Inspecting](docs/desktop-inspecting.png)<br>Inspecting | ![Running](docs/desktop-running.png)<br>Running |
-| ![Statistics](docs/desktop-statistics.png)<br>Statistics | ![Solve editor](docs/desktop-solve-editor.png)<br>Solve editor |
-| ![Preferences](docs/desktop-preferences.png)<br>Preferences | ![Session manager](docs/desktop-session-manager.png)<br>Session manager |
+| <img src="docs/desktop-main-window.png" width="420" alt="Main window"><br>Main window | <img src="docs/desktop-type-chooser.png" width="420" alt="Scramble type chooser"><br>Scramble type chooser |
+| <img src="docs/desktop-inspecting.png" width="420" alt="Inspecting"><br>Inspecting | <img src="docs/desktop-running.png" width="420" alt="Running"><br>Running |
+| <img src="docs/desktop-statistics.png" width="420" alt="Statistics"><br>Statistics | <img src="docs/desktop-solve-editor.png" width="420" alt="Solve editor"><br>Solve editor |
+| <img src="docs/desktop-preferences.png" width="420" alt="Preferences"><br>Preferences | <img src="docs/desktop-session-manager.png" width="420" alt="Session manager"><br>Session manager |
 
 ### Phone (portrait)
 
 | | | |
 | :---: | :---: | :---: |
-| ![Main window](docs/phone-main-window.png)<br>Main window | ![Side panel](docs/phone-side-panel.png)<br>Side panel | ![Scramble type chooser](docs/phone-type-chooser.png)<br>Scramble type chooser |
-| ![Statistics](docs/phone-statistics.png)<br>Statistics | ![Solve editor](docs/phone-solve-editor.png)<br>Solve editor | ![Preferences](docs/phone-preferences.png)<br>Preferences |
+| <img src="docs/phone-main-window.png" width="270" alt="Main window"><br>Main window | <img src="docs/phone-side-panel.png" width="270" alt="Side panel"><br>Side panel | <img src="docs/phone-type-chooser.png" width="270" alt="Scramble type chooser"><br>Scramble type chooser |
+| <img src="docs/phone-statistics.png" width="270" alt="Statistics"><br>Statistics | <img src="docs/phone-solve-editor.png" width="270" alt="Solve editor"><br>Solve editor | <img src="docs/phone-preferences.png" width="270" alt="Preferences"><br>Preferences |
 
 ### Phone (landscape)
 
 | | |
 | :---: | :---: |
-| ![Main window](docs/phone-horizontal-main-window.png)<br>Main window | ![Scramble type chooser](docs/phone-horizontal-type-chooser.png)<br>Scramble type chooser |
+| <img src="docs/phone-horizontal-main-window.png" width="420" alt="Main window"><br>Main window | <img src="docs/phone-horizontal-type-chooser.png" width="420" alt="Scramble type chooser"><br>Scramble type chooser |
 
 ## Credits
 
