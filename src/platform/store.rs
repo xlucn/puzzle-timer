@@ -42,7 +42,7 @@ use serde_json::Value;
 
 use crate::core::preferences::{PREFERENCES_FILE_VERSION, Preferences, normalize_preferences};
 use crate::core::session::{MAX_COMMENT_LENGTH, Solve};
-use crate::core::session_library::{MAX_NAME_LENGTH, SessionEntry};
+use crate::core::session_library::{MAX_ID_LENGTH, MAX_NAME_LENGTH, SessionEntry};
 
 /// The index file's shape, written field by field so it reads exactly like
 /// v0.3.0's: `version` first. `json!` would sort the keys instead.
@@ -70,12 +70,17 @@ struct PreferencesFile<'a> {
 }
 
 /// One JSON document, pretty-printed with the trailing newline every file
-/// this app writes ends with.
-fn document<T: serde::Serialize>(value: &T) -> String {
-    format!(
-        "{}\n",
-        serde_json::to_string_pretty(value).unwrap_or_default()
-    )
+/// this app writes ends with. Returns `None` instead of an empty string when
+/// serialisation fails, so a caller can never overwrite a good file with a
+/// blank one.
+fn document<T: serde::Serialize>(value: &T) -> Option<String> {
+    match serde_json::to_string_pretty(value) {
+        Ok(json) => Some(format!("{json}\n")),
+        Err(error) => {
+            eprintln!("[store] could not serialise document: {error}");
+            None
+        }
+    }
 }
 
 /// Bumped only when a session file's shape changes incompatibly.
@@ -97,7 +102,7 @@ pub const SAVE_DELAY_MS: u64 = 250;
 /// are ever joined into a path: no separators, no dots, no case tricks.
 fn valid_id(id: &str) -> bool {
     let bytes = id.as_bytes();
-    if bytes.is_empty() || bytes.len() > 64 {
+    if bytes.is_empty() || bytes.len() > MAX_ID_LENGTH {
         return false;
     }
     let first = bytes[0];
@@ -372,11 +377,13 @@ impl Store {
     /// write means a crash right after deleting a session cannot leave a ghost
     /// entry behind.
     pub fn save_index(&self, sessions: &[SessionEntry], active_id: Option<&str>) {
-        let data = document(&IndexFile {
+        let Some(data) = document(&IndexFile {
             version: INDEX_FILE_VERSION,
             active: active_id,
             sessions,
-        });
+        }) else {
+            return;
+        };
         self.write_atomically(&self.index_path(), &data);
     }
 
@@ -432,10 +439,12 @@ impl Store {
     /// Write the preferences now. A few dozen bytes, changed only when the user
     /// moves a setting — nothing to debounce.
     pub fn save_preferences(&self, preferences: &Preferences) {
-        let data = document(&PreferencesFile {
+        let Some(data) = document(&PreferencesFile {
             version: PREFERENCES_FILE_VERSION,
             preferences,
-        });
+        }) else {
+            return;
+        };
         self.write_atomically(&self.preferences_path(), &data);
     }
 
@@ -452,10 +461,12 @@ impl Store {
                 return;
             }
         };
-        let data = document(&SessionFile {
+        let Some(data) = document(&SessionFile {
             version: SESSION_FILE_VERSION,
             solves,
-        });
+        }) else {
+            return;
+        };
         self.pending.insert(file, data);
     }
 
@@ -542,15 +553,30 @@ impl Store {
         (sessions, active_id)
     }
 
-    /// Atomic: bytes to `<file>.tmp`, then renamed over the target.
+    /// Atomic: bytes to `<file>.tmp`, fsynced, then renamed over the target;
+    /// the directory is synced too so the rename survives a power loss.
     fn write_atomically(&self, file: &Path, data: &str) -> bool {
+        use std::io::Write;
+
         let temp = PathBuf::from(format!("{}.tmp", file.display()));
         let result = (|| -> std::io::Result<()> {
             if let Some(parent) = file.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(&temp, data)?;
-            fs::rename(&temp, file)
+            let mut handle = fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&temp)?;
+            handle.write_all(data.as_bytes())?;
+            handle.sync_all()?;
+            drop(handle);
+            fs::rename(&temp, file)?;
+            #[cfg(unix)]
+            if let Some(parent) = file.parent() {
+                fs::File::open(parent)?.sync_all()?;
+            }
+            Ok(())
         })();
         match result {
             Ok(()) => true,
