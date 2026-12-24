@@ -5,14 +5,16 @@
 //!
 //! The WAV files are generated here rather than shipped: two short pulses of a
 //! C6 tone (one for the 8 s signal, two for 12 s), 16-bit mono PCM with
-//! fade-in/out so the edges do not click. They are written to the temp dir on
-//! first use and reused after. Playback tries the first available player
-//! (PipeWire, PulseAudio, GStreamer, ALSA) and is fire-and-forget — a failed
-//! beep must never take the timer down.
+//! fade-in/out so the edges do not click. They are written to a private
+//! per-user runtime directory on first use and reused after. Playback tries
+//! the first available player (PipeWire, PulseAudio, GStreamer, ALSA) and is
+//! fire-and-forget — a failed beep must never take the timer down.
 
 use std::fs;
-use std::path::PathBuf;
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use crate::core::timer::InspectionCue;
 
@@ -31,17 +33,132 @@ const PLAYERS: [(&str, bool); 4] = [
     ("aplay", true),
 ];
 
-fn beep_path(pulses: u32) -> PathBuf {
-    std::env::temp_dir().join(format!("puzzle-timer-beep-{pulses}.wav"))
+/// Create a directory only this user can write to, or validate one that is
+/// already there. A shared temp directory must not let another user plant a
+/// symlink where the beep file will be written.
+fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+
+        let create = fs::DirBuilder::new().mode(0o700).create(dir);
+        match create {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                let metadata = fs::symlink_metadata(dir)?;
+                let private = metadata.file_type().is_dir()
+                    && metadata.uid() == unsafe { libc::getuid() }
+                    && metadata.mode() & 0o077 == 0;
+                if private {
+                    Ok(())
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "beep directory is not private",
+                    ))
+                }
+            }
+            Err(error) => Err(error),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match fs::create_dir(dir) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                let metadata = fs::symlink_metadata(dir)?;
+                if metadata.file_type().is_dir() {
+                    Ok(())
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "beep directory is not a directory",
+                    ))
+                }
+            }
+            Err(error) => Err(error),
+        }
+    }
 }
 
-fn wav_for(pulses: u32) -> PathBuf {
-    let file = beep_path(pulses);
-    if file.exists() {
-        return file;
+fn temp_beep_dir() -> PathBuf {
+    #[cfg(unix)]
+    {
+        let uid = unsafe { libc::getuid() };
+        std::env::temp_dir().join(format!("puzzle-timer-{uid}-beeps"))
     }
-    let _ = fs::write(&file, wav_bytes(pulses));
-    file
+    #[cfg(not(unix))]
+    {
+        std::env::temp_dir().join("puzzle-timer-beeps")
+    }
+}
+
+fn beep_dir() -> Option<&'static Path> {
+    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DIR.get_or_init(|| {
+        #[cfg(unix)]
+        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+            let runtime = PathBuf::from(runtime);
+            if runtime.is_absolute() {
+                let dir = runtime.join("puzzle-timer-beeps");
+                if ensure_private_dir(&dir).is_ok() {
+                    return Some(dir);
+                }
+            }
+        }
+        let dir = temp_beep_dir();
+        ensure_private_dir(&dir).ok().map(|()| dir)
+    })
+    .as_deref()
+}
+
+fn wav_for(pulses: u32) -> Option<PathBuf> {
+    let dir = beep_dir()?;
+    let file = dir.join(format!("puzzle-timer-beep-{pulses}.wav"));
+    let bytes = wav_bytes(pulses);
+    if let Ok(metadata) = fs::symlink_metadata(&file) {
+        if metadata.file_type().is_file() && metadata.len() == bytes.len() as u64 {
+            return Some(file);
+        }
+    }
+    // Write next to the target and rename, so a crash cannot leave a partial
+    // WAV that the next run would treat as cached.
+    let temp = dir.join(format!(
+        "puzzle-timer-beep-{pulses}.{}.tmp",
+        std::process::id()
+    ));
+    let written = (|| -> io::Result<()> {
+        let mut handle = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&temp)?;
+        handle.write_all(&bytes)?;
+        drop(handle);
+        fs::rename(&temp, &file)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+        return None;
+    }
+    Some(file)
+}
+
+/// `gst-launch` takes a URI, not a path: spaces, `#`, `?`, `%` and non-ASCII
+/// bytes have to be percent-encoded or parts of the path are read as URI
+/// syntax.
+fn file_uri(path: &Path) -> String {
+    let path_text = path.to_string_lossy().replace('\\', "/");
+    let mut uri = String::from("file://");
+    for byte in path_text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b':') {
+            uri.push(byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    uri
 }
 
 /// 16-bit mono PCM samples for `pulses` beeps.
@@ -104,14 +221,17 @@ pub fn play_inspection_cue(cue: InspectionCue) {
         InspectionCue::Cue8s => 1,
         InspectionCue::Cue12s => 2,
     };
-    let file = wav_for(pulses);
+    let Some(file) = wav_for(pulses) else {
+        return;
+    };
     let path = file.to_string_lossy().to_string();
+    let uri = file_uri(&file);
     for (player, takes_file) in PLAYERS {
         let mut command = Command::new(player);
         if takes_file {
             command.arg(&path);
         } else {
-            command.args(["playbin", &format!("uri=file://{path}")]);
+            command.args(["playbin", &format!("uri={uri}")]);
         }
         command
             .stdin(Stdio::null())
@@ -157,10 +277,23 @@ mod tests {
 
     #[test]
     fn reuses_the_cached_file() {
-        let file = wav_for(1);
+        let file = wav_for(1).expect("beep file");
         assert!(file.exists());
         let first = fs::metadata(&file).expect("beep file").len();
-        let again = wav_for(1);
+        let again = wav_for(1).expect("beep file");
+        assert_eq!(again, file);
         assert_eq!(fs::metadata(again).expect("beep file").len(), first);
+    }
+
+    #[test]
+    fn escapes_uri_metacharacters_in_the_gstreamer_uri() {
+        assert_eq!(
+            file_uri(Path::new("/tmp/a b#c?d%e.wav")),
+            "file:///tmp/a%20b%23c%3Fd%25e.wav"
+        );
+        assert_eq!(
+            file_uri(Path::new("/tmp/café.wav")),
+            "file:///tmp/caf%C3%A9.wav"
+        );
     }
 }
