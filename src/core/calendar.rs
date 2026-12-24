@@ -93,7 +93,13 @@ fn midnight(year: i32, month: u32, day: i32) -> f64 {
     // `mktime` normalises out-of-range fields (day 32 → next month) and picks
     // the offset in force at that local midnight, exactly like `new Date(y,m,d)`.
     let seconds = mktime_local(&mut local);
-    seconds as f64 * 1000.0
+    if seconds == -1 {
+        // `mktime` reports failure as -1; do not turn that into a bogus
+        // midnight one second before the epoch.
+        0.0
+    } else {
+        seconds as f64 * 1000.0
+    }
 }
 
 /// Local midnight of the day `epoch_ms` falls in, in epoch milliseconds.
