@@ -24,8 +24,12 @@
 //!
 //! [`Session`]: crate::core::session::Session
 
+use std::collections::HashSet;
+
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
+
+use super::scramble_types::is_scramble_type;
 
 /// One session as the index on disk knows it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -83,20 +87,46 @@ pub type ListenerId = u64;
 /// Long enough for a real name, short enough for the header button.
 pub const MAX_NAME_LENGTH: usize = 40;
 
+/// Longest file id safe for the store's session file names. NFKD can expand a
+/// name beyond its character count (a ligature becomes several letters), so
+/// slug generation has to enforce the limit itself.
+pub const MAX_ID_LENGTH: usize = 64;
+
+/// The file-id shape the store accepts: lowercase ASCII letters/digits first,
+/// then those or hyphens, at most [`MAX_ID_LENGTH`] bytes.
+pub fn is_valid_session_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    if bytes.is_empty() || bytes.len() > MAX_ID_LENGTH {
+        return false;
+    }
+    let first = bytes[0];
+    if !(first.is_ascii_lowercase() || first.is_ascii_digit()) {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-')
+}
+
 /// Used when a name slugifies to nothing (e.g. a purely non-Latin name).
 const FALLBACK_SLUG: &str = "session";
 
 /// The file id for a name: lowercase, accents folded, everything that is not
 /// a letter or digit collapsed into single hyphens. Empty result → the
 /// fallback, which `unique_id()` then disambiguates like any other collision.
+/// The result is capped at [`MAX_ID_LENGTH`] so it always fits the store.
 fn slugify(name: &str) -> String {
     let decomposed: String = name.nfkd().filter(|ch| !is_combining_mark(*ch)).collect();
     let mut slug = String::new();
     let mut pending_dash = false;
-    for ch in decomposed.chars() {
+    'chars: for ch in decomposed.chars() {
         for lower in ch.to_lowercase() {
             if lower.is_ascii_lowercase() || lower.is_ascii_digit() {
-                if pending_dash && !slug.is_empty() {
+                let dash = pending_dash && !slug.is_empty();
+                if slug.len() + usize::from(dash) + 1 > MAX_ID_LENGTH {
+                    break 'chars;
+                }
+                if dash {
                     slug.push('-');
                 }
                 pending_dash = false;
@@ -129,8 +159,47 @@ impl Default for SessionLibrary {
 impl SessionLibrary {
     /// `active_id` is honoured only when it names one of `entries`; otherwise
     /// the first entry wins. Empty `entries` (fresh install) yields `Default`.
+    /// Entries with an invalid id or name or a duplicate id are dropped;
+    /// duplicate names are disambiguated so the library invariants hold even
+    /// for programmatic callers that bypass the store.
     pub fn new(entries: Vec<SessionEntry>, active_id: Option<&str>) -> Self {
-        let mut items = entries;
+        let mut items: Vec<SessionEntry> = Vec::with_capacity(entries.len());
+        let mut seen_ids: HashSet<String> = HashSet::new();
+        let mut seen_names: HashSet<String> = HashSet::new();
+        for mut entry in entries {
+            entry.name = entry.name.trim().to_string();
+            if !is_valid_session_id(&entry.id)
+                || entry.name.is_empty()
+                || entry.name.chars().count() > MAX_NAME_LENGTH
+                || !seen_ids.insert(entry.id.clone())
+            {
+                continue;
+            }
+            let lowered = entry.name.to_lowercase();
+            if !seen_names.insert(lowered) {
+                let base = entry.name.clone();
+                let mut suffix = 2usize;
+                loop {
+                    let tail = format!(" ({suffix})");
+                    let keep = MAX_NAME_LENGTH.saturating_sub(tail.chars().count());
+                    let prefix: String = base.chars().take(keep).collect();
+                    let candidate = format!("{}{}", prefix.trim_end(), tail);
+                    if seen_names.insert(candidate.to_lowercase()) {
+                        entry.name = candidate;
+                        break;
+                    }
+                    suffix += 1;
+                }
+            }
+            if entry
+                .scramble_type
+                .as_deref()
+                .is_some_and(|kind| !is_scramble_type(kind))
+            {
+                entry.scramble_type = None;
+            }
+            items.push(entry);
+        }
         if items.is_empty() {
             items.push(SessionEntry::new("default", "Default"));
         }
@@ -238,6 +307,9 @@ impl SessionLibrary {
     /// picks one). Emits `Retyped`; an unchanged value emits nothing — same
     /// rule as `Session::set_penalty`.
     pub fn set_scramble_type(&mut self, id: &str, scramble_type: &str) -> bool {
+        if !is_scramble_type(scramble_type) {
+            return false;
+        }
         let Some(index) = self.items.iter().position(|entry| entry.id == id) else {
             return false;
         };
@@ -353,7 +425,12 @@ impl SessionLibrary {
             return base;
         }
         for suffix in 2.. {
-            let candidate = format!("{base}-{suffix}");
+            let tail = format!("-{suffix}");
+            let Some(keep) = MAX_ID_LENGTH.checked_sub(tail.len()) else {
+                continue;
+            };
+            let prefix = base[..keep.min(base.len())].trim_end_matches('-');
+            let candidate = format!("{prefix}{tail}");
             if self.find(&candidate).is_none() {
                 return candidate;
             }
@@ -565,6 +642,27 @@ mod tests {
             library.create("練習", None, true).map(|entry| entry.id),
             Some("session-2".into())
         );
+    }
+
+    #[test]
+    fn keeps_ids_within_the_store_limit_even_when_nfkd_expands_them() {
+        let mut library = one("Default");
+        let first = library
+            .create(&"ﬃ".repeat(MAX_NAME_LENGTH), None, true)
+            .expect("valid name");
+        let second = library
+            .create(&format!("{}x", "ﬃ".repeat(MAX_NAME_LENGTH - 1)), None, true)
+            .expect("valid name");
+        for id in [&first.id, &second.id] {
+            assert!(id.len() <= MAX_ID_LENGTH, "{id:?}");
+            assert!(id.starts_with(|ch: char| ch.is_ascii_lowercase() || ch.is_ascii_digit()));
+            assert!(
+                id.bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+            );
+        }
+        assert_ne!(first.id, second.id);
+        assert!(second.id.ends_with("-2"));
     }
 
     #[test]
