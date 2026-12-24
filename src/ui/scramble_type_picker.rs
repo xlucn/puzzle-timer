@@ -81,9 +81,12 @@ fn reveal_when_laid_out(
     row: &gtk::ListBoxRow,
 ) {
     fn arm(scroller: &gtk::ScrolledWindow, list: &gtk::ListBox, row: &gtk::ListBoxRow) {
-        let scroller = scroller.clone();
-        let list = list.clone();
+        let scroller = scroller.downgrade();
+        let list = list.downgrade();
         row.add_tick_callback(move |row, _| {
+            let (Some(scroller), Some(list)) = (scroller.upgrade(), list.upgrade()) else {
+                return glib::ControlFlow::Break;
+            };
             if row.height() == 0 || !reveal_row(&scroller, &list, row) {
                 return glib::ControlFlow::Continue;
             }
@@ -94,13 +97,13 @@ fn reveal_when_laid_out(
     if row.is_mapped() {
         arm(scroller, list, row);
     }
-    let scroller = scroller.clone();
-    let list = list.clone();
-    let weak = row.downgrade();
-    row.connect_map(move |_| {
-        if let Some(row) = weak.upgrade() {
-            arm(&scroller, &list, &row);
-        }
+    let scroller = scroller.downgrade();
+    let list = list.downgrade();
+    row.connect_map(move |row| {
+        let (Some(scroller), Some(list)) = (scroller.upgrade(), list.upgrade()) else {
+            return;
+        };
+        arm(&scroller, &list, row);
     });
 }
 
@@ -294,7 +297,7 @@ pub fn open(parent: &impl IsA<gtk::Widget>, current: &str, on_pick: impl Fn(&str
     {
         // No check mark to move: the dialog closes here, and the next open
         // rebuilds the rows and stamps the mark from the live id.
-        let dialog = dialog.clone();
+        let dialog = dialog.downgrade();
         let current_id = Rc::clone(&current_id);
         let on_pick = Rc::new(on_pick);
         type_list.connect_row_activated(move |_, row| {
@@ -307,7 +310,9 @@ pub fn open(parent: &impl IsA<gtk::Widget>, current: &str, on_pick: impl Fn(&str
             if changed {
                 on_pick(&id);
             }
-            dialog.close();
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.close();
+            }
         });
     }
 
