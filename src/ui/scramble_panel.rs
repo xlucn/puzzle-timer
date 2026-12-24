@@ -224,6 +224,9 @@ pub struct ScramblePanel {
     diagram_max_width: Cell<f64>,
     diagram_max_height: Cell<f64>,
     base_font_px: Cell<f64>,
+    /// One line of the scramble font in pixels, measured once per font size:
+    /// the scroll adjustment checks it on every scroll tick.
+    line_height: Cell<f64>,
     /// The slot height the layout curve asked for, restored when collapsed.
     scroll_limit: Cell<i32>,
     chrome_visible: Cell<bool>,
@@ -399,6 +402,7 @@ impl ScramblePanel {
                 diagram_max_width: Cell::new(-1.0),
                 diagram_max_height: Cell::new(-1.0),
                 base_font_px: Cell::new(0.0),
+                line_height: Cell::new(0.0),
                 scroll_limit: Cell::new(UNSET),
                 chrome_visible: Cell::new(true),
                 spinning: Cell::new(false),
@@ -446,6 +450,18 @@ impl ScramblePanel {
         }
     }
 
+    fn line_height_px(&self) -> f64 {
+        let cached = self.line_height.get();
+        if cached > 0.0 {
+            return cached;
+        }
+        let height = self.text.create_pango_layout(Some("Mg")).pixel_size().1 as f64;
+        if height > 0.0 {
+            self.line_height.set(height);
+        }
+        height
+    }
+
     /// Recompute whether the text has anything hidden. Expanded counts as
     /// expandable too, so the same click can put the timer back.
     fn update_expandable(&self) {
@@ -459,7 +475,7 @@ impl ScramblePanel {
                 adjustment.value(),
                 adjustment.upper(),
                 adjustment.page_size(),
-                self.text.create_pango_layout(Some("Mg")).pixel_size().1 as f64,
+                self.line_height_px(),
             ),
         );
         if self.expand_hint.is_visible() != show_hint {
@@ -580,10 +596,13 @@ impl ScramblePanel {
     }
 
     fn apply_font_size(&self) {
-        self.font.set(scramble_font_px(
+        let changed = self.font.set(scramble_font_px(
             self.base_font_px.get(),
             self.expanded.get(),
         ));
+        if changed {
+            self.line_height.set(0.0);
+        }
     }
 
     /// The diagram box's cap for this window. Only the slot's preferred size

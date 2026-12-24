@@ -26,20 +26,20 @@ impl FontSize {
         }
     }
 
-    /// Set `selector`'s font size in px. The same size is a no-op, so it is
-    /// safe to call from every layout pass.
-    pub fn set(&self, px: f64) {
+    /// Set `selector`'s font size in px, returning whether it changed. The
+    /// same size is a no-op, so it is safe to call from every layout pass.
+    pub fn set(&self, px: f64) -> bool {
         if !px.is_finite() || px <= 0.0 {
-            return;
+            return false;
         }
         let hundredths = (px * 100.0).round() as i64;
         if hundredths == self.current.get() {
-            return;
+            return false;
         }
         self.current.set(hundredths);
 
         let Some(display) = gtk::gdk::Display::default() else {
-            return;
+            return false;
         };
         let provider = gtk::CssProvider::new();
         provider.load_from_string(&format!(
@@ -58,5 +58,6 @@ impl FontSize {
         if let Some(previous) = previous {
             gtk::style_context_remove_provider_for_display(&display, &previous);
         }
+        true
     }
 }
