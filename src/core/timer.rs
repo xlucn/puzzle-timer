@@ -403,7 +403,24 @@ impl Timer {
         if key != self.config.start_key {
             return;
         }
+        self.cancel_start_press(now);
+    }
 
+    /// Drop every held key without treating any as a release. The window calls
+    /// this when it loses focus, since the matching key-up can arrive in
+    /// another application and would otherwise leave the timer armed forever.
+    pub fn cancel_held_keys(&mut self, now: f64) {
+        if self.external {
+            return;
+        }
+        let start_held = self.pressed.remove(&self.config.start_key);
+        self.pressed.clear();
+        if start_held {
+            self.cancel_start_press(now);
+        }
+    }
+
+    fn cancel_start_press(&mut self, now: f64) {
         if self.state == TimerState::InspectionReady {
             self.transition(TimerState::Idle, now);
             return;
@@ -1116,6 +1133,25 @@ mod tests {
         timer.cancel_press("space", t0 + 1_100.0);
         assert_eq!(timer.state(), TimerState::Inspecting);
         assert_eq!(timer.snapshot(t0 + 1_100.0).inspection_ms, 1_100.0);
+    }
+
+    #[test]
+    fn losing_focus_cancels_the_hold_and_forgets_other_held_keys() {
+        let mut timer = no_inspection();
+        timer.key_down("space", T0);
+        timer.key_down("a", T0 + 10.0);
+        timer.cancel_held_keys(T0 + 50.0);
+        assert_eq!(timer.state(), TimerState::Idle);
+
+        // The stale "a" from before the focus loss must not suppress the next
+        // key-down once a run is under way.
+        timer.key_down("space", T0 + 100.0);
+        timer.update(T0 + 400.0);
+        timer.key_up("space", T0 + 420.0);
+        assert_eq!(timer.state(), TimerState::Running);
+        timer.key_down("a", T0 + 520.0);
+        assert_eq!(timer.state(), TimerState::Stopped);
+        assert_eq!(timer.last_result_ms(), Some(100.0));
     }
 
     #[test]

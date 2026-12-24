@@ -454,6 +454,23 @@ pub fn build_window(application: &adw::Application) {
         });
     }
 
+    // ---- focus -------------------------------------------------------------
+    // Key-up events are not delivered after the window loses focus, so a hold
+    // begun just before Alt-Tab would otherwise stay armed and swallow the
+    // next press of the start key.
+    {
+        let slot = Rc::clone(&slot);
+        window.connect_notify_local(Some("is-active"), move |window, _| {
+            if window.is_active() {
+                return;
+            }
+            with_app(&slot, |app| {
+                app.timer.borrow_mut().cancel_held_keys(now_ms());
+                app.ensure_ticking();
+            });
+        });
+    }
+
     // ---- resize ------------------------------------------------------------
     {
         let slot = Rc::clone(&slot);
