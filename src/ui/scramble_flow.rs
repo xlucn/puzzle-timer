@@ -58,10 +58,14 @@ impl App {
             type_id,
             result,
         } = answer;
-        let text = result.as_ref().map(|payload| payload.scramble.clone());
+        let clean = crate::core::scramble_feed::clean_scramble;
+        let text = result.as_ref().map(|payload| clean(&payload.scramble));
         if let Ok(payload) = &result {
             if let Some(image) = &payload.image {
-                self.remember_image(&payload.scramble, image);
+                let scramble = clean(&payload.scramble);
+                if !scramble.is_empty() {
+                    self.remember_image(&scramble, image);
+                }
             }
         }
         let warm =

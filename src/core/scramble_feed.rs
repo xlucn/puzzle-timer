@@ -23,6 +23,24 @@
 
 pub const EMPTY_SCRAMBLE: &str = "the scrambler returned an empty scramble";
 
+/// Normalize generated scramble text the way csTimer's HTML display does:
+/// drop edge whitespace on each line and blank lines, keeping the line breaks
+/// between multi-line scrambles such as Megaminx and relays.
+pub fn clean_scramble(text: &str) -> String {
+    let mut cleaned = String::with_capacity(text.len());
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if !cleaned.is_empty() {
+            cleaned.push('\n');
+        }
+        cleaned.push_str(line);
+    }
+    cleaned
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedState {
     /// Scramble type currently selected.
@@ -183,12 +201,15 @@ impl ScrambleFeed {
                 self.emit();
                 return None;
             }
-            Ok(text) if text.is_empty() => {
-                self.failure = Some(EMPTY_SCRAMBLE.to_string());
-                self.emit();
-                return None;
+            Ok(text) => {
+                let text = clean_scramble(&text);
+                if text.is_empty() {
+                    self.failure = Some(EMPTY_SCRAMBLE.to_string());
+                    self.emit();
+                    return None;
+                }
+                text
             }
-            Ok(text) => text,
         };
 
         match inflight.role {
@@ -530,6 +551,31 @@ mod tests {
         settle(&mut feed, &calls, 0, "");
         assert_eq!(feed.state().scramble, None);
         assert_eq!(feed.state().error.as_deref(), Some(EMPTY_SCRAMBLE));
+    }
+
+    #[test]
+    fn treats_a_whitespace_only_scramble_as_a_failure() {
+        let (mut feed, calls) = feed();
+        start(&mut feed, &calls);
+        settle(&mut feed, &calls, 0, " \n\t\n");
+        assert_eq!(feed.state().scramble, None);
+        assert_eq!(feed.state().error.as_deref(), Some(EMPTY_SCRAMBLE));
+    }
+
+    #[test]
+    fn cleans_edge_whitespace_and_blank_lines_but_keeps_line_breaks() {
+        let (mut feed, calls) = feed();
+        start(&mut feed, &calls);
+        settle(
+            &mut feed,
+            &calls,
+            0,
+            "  R-- D++ R++ U'\n  R-- D-- R++ U\n\n",
+        );
+        assert_eq!(
+            feed.state().scramble.as_deref(),
+            Some("R-- D++ R++ U'\nR-- D-- R++ U")
+        );
     }
 
     #[test]
