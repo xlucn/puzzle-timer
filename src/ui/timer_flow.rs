@@ -146,7 +146,38 @@ impl App {
             return;
         }
 
-        match StackmatCapture::start(&prefs.stackmat_device) {
+        // Starting a recorder can sleep briefly while probing fallback
+        // backends; do it off the UI thread and install the result if this
+        // epoch is still current.
+        let device = prefs.stackmat_device.clone();
+        let (sender, receiver) = async_channel::bounded(1);
+        if let Err(error) = std::thread::Builder::new()
+            .name("timer-input-start".into())
+            .spawn(move || {
+                let _ = sender.send_blocking(StackmatCapture::start(&device));
+            })
+        {
+            eprintln!("[stackmat] could not start the capture thread: {error}");
+            self.toast_timer_input_failed();
+            return;
+        }
+        let slot = self.slot.clone();
+        glib::spawn_future_local(async move {
+            let Ok(result) = receiver.recv().await else {
+                return;
+            };
+            let Some(app) = slot.borrow().clone() else {
+                return;
+            };
+            if app.timer_input_epoch.get() != epoch {
+                return; // dropping `result` stops a superseded capture
+            }
+            app.install_timer_input(epoch, result);
+        });
+    }
+
+    fn install_timer_input(&self, epoch: u64, result: Result<StackmatCapture, String>) {
+        match result {
             Ok(capture) => {
                 let events = capture.events();
                 *self.timer_input.borrow_mut() = Some(capture);
