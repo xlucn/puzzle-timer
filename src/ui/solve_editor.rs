@@ -42,11 +42,13 @@ fn copy_button(text: &str, tooltip: MessageKey) -> gtk::Button {
 }
 
 fn property_row(title: MessageKey, subtitle: &str) -> adw::ActionRow {
-    adw::ActionRow::builder()
-        .title(t0(title))
-        .subtitle(subtitle)
-        .css_classes(["property"])
-        .build()
+    let row = adw::ActionRow::builder().css_classes(["property"]).build();
+    // The scramble (and any locale-supplied text) is plain text, not Pango
+    // markup; turn parsing off before setting the subtitle.
+    row.set_use_markup(false);
+    row.set_title(&t0(title));
+    row.set_subtitle(subtitle);
+    row
 }
 
 fn time_text(time_ms: f64, penalty: Option<Penalty>) -> String {
@@ -224,11 +226,10 @@ fn scramble_row(solve: &Solve) -> adw::PreferencesRow {
         return row.upcast();
     }
 
-    let row = adw::ExpanderRow::builder()
-        .title(t0(MessageKey::ListScramble))
-        .subtitle(&solve.scramble)
-        .subtitle_lines(1)
-        .build();
+    let row = adw::ExpanderRow::builder().subtitle_lines(1).build();
+    row.set_use_markup(false);
+    row.set_title(&t0(MessageKey::ListScramble));
+    row.set_subtitle(&solve.scramble);
     row.add_suffix(&copy_button(&solve.scramble, MessageKey::ListCopyScramble));
     // No scroller of its own: the form scrolls as one, so a long scramble
     // costs scroll rather than structure.
