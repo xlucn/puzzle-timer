@@ -389,14 +389,14 @@ fn records_group(solves: &[Solve], stats: &SessionStats) -> adw::PreferencesGrou
         let current = history.last();
 
         let action = adw::ExpanderRow::builder()
-            .title(kind_label(kind))
-            .subtitle(current.map_or_else(
-                || t0(MessageKey::StatsRecordsNone),
-                |record| record_status(record, None, total),
-            ))
             .enable_expansion(history.len() > 1)
             .build();
         action.set_use_markup(false);
+        action.set_title(&kind_label(kind));
+        action.set_subtitle(&current.map_or_else(
+            || t0(MessageKey::StatsRecordsNone),
+            |record| record_status(record, None, total),
+        ));
         action.add_suffix(
             &gtk::Label::builder()
                 .label(
@@ -425,12 +425,10 @@ fn records_group(solves: &[Solve], stats: &SessionStats) -> adw::PreferencesGrou
                 for index in (first..history.len()).rev() {
                     let record = &history[index];
                     let next = history.get(index + 1);
-                    let entry = adw::ActionRow::builder()
-                        .title(format_average(record.value))
-                        .subtitle(record_status(record, next, total))
-                        .activatable(false)
-                        .build();
+                    let entry = adw::ActionRow::builder().activatable(false).build();
                     entry.set_use_markup(false);
+                    entry.set_title(&format_average(record.value));
+                    entry.set_subtitle(&record_status(record, next, total));
                     entry.add_suffix(
                         &gtk::Label::builder()
                             .label(format!("#{}", record.index + 1))
@@ -440,13 +438,13 @@ fn records_group(solves: &[Solve], stats: &SessionStats) -> adw::PreferencesGrou
                     row.add_row(&entry);
                 }
                 if first > 0 {
-                    row.add_row(
-                        &adw::ActionRow::builder()
-                            .title(plural(MessageKey::StatsRecordsOlder, first))
-                            .activatable(false)
-                            .css_classes(["dim-label"])
-                            .build(),
-                    );
+                    let older = adw::ActionRow::builder()
+                        .activatable(false)
+                        .css_classes(["dim-label"])
+                        .build();
+                    older.set_use_markup(false);
+                    older.set_title(&plural(MessageKey::StatsRecordsOlder, first));
+                    row.add_row(&older);
                 }
             });
         }
