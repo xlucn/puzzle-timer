@@ -312,7 +312,16 @@ pub fn build_window(application: &adw::Application) {
             with_app(&slot, |app| app.on_solved(elapsed, penalty));
         });
     }
-    app.timer.borrow_mut().on_cue(audio::play_inspection_cue);
+    {
+        let slot = Rc::clone(&slot);
+        app.timer.borrow_mut().on_cue(move |cue| {
+            with_app(&slot, |app| {
+                if app.preferences.borrow().inspection_sound {
+                    audio::play_inspection_cue(cue);
+                }
+            });
+        });
+    }
 
     // ---- header controls ---------------------------------------------------
     {
