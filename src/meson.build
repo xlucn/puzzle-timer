@@ -48,6 +48,6 @@ custom_target(
   command: [
     sh,
     '-c',
-    '@0@ && cp @1@ @OUTPUT@'.format(' '.join(quoted), built_binary),
+    '@0@ && cp \'@1@\' \'@OUTPUT@\''.format(' '.join(quoted), built_binary),
   ],
 )
