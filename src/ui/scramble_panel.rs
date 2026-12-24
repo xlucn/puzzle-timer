@@ -481,8 +481,10 @@ impl ScramblePanel {
         let generating = !has_scramble && error.is_none();
 
         if let Some(scramble) = scramble {
-            *self.last_text.borrow_mut() = Some(scramble.to_string());
-            self.text.set_label(scramble);
+            if self.last_text.borrow().as_deref() != Some(scramble) {
+                *self.last_text.borrow_mut() = Some(scramble.to_string());
+                self.text.set_label(scramble);
+            }
             self.text.set_css_classes(&["scramble-text", "monospace"]);
         } else if self.last_text.borrow().is_some() {
             self.text
@@ -519,12 +521,12 @@ impl ScramblePanel {
 
         // The diagram follows the scramble on screen (or its ghost), so it
         // swaps in the same frame as the text.
-        let svg = if has_scramble {
-            svg.map(str::to_string)
-        } else {
-            self.current_svg.borrow().clone()
-        };
-        if *self.current_svg.borrow() != svg {
+        // A missing scramble keeps the last diagram as its ghost; only a
+        // real scramble (or the same scramble with a different/missing image)
+        // replaces it.
+        let svg_changed = has_scramble && self.current_svg.borrow().as_deref() != svg;
+        if svg_changed {
+            let svg = svg.map(str::to_string);
             *self.current_svg.borrow_mut() = svg.clone();
             let paintable = svg.as_deref().and_then(svg_paintable);
             self.picture_ready.set(paintable.is_some());
