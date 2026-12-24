@@ -207,6 +207,10 @@ impl App {
                         .get()
                         .is_none_or(|at| now_ms() - at >= TIMER_SIGNAL_TIMEOUT_MS);
                     if silent != app.timer_input_no_signal.get() {
+                        if silent {
+                            let now = now_ms();
+                            app.timer.borrow_mut().external_disconnected(now);
+                        }
                         app.timer_input_no_signal.set(silent);
                         app.timer_view.set_no_signal(silent);
                         app.render_frame();
@@ -237,6 +241,9 @@ impl App {
             }
             StackmatEvent::Error(detail) => {
                 eprintln!("[stackmat] {detail}");
+                let now = now_ms();
+                self.timer.borrow_mut().external_disconnected(now);
+                self.timer_input_last_packet.set(None);
                 self.timer_input_no_signal.set(false);
                 self.timer_view.set_no_signal(false);
                 *self.timer_input.borrow_mut() = None;

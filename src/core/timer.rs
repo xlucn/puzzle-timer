@@ -182,6 +182,14 @@ impl Timer {
         self.reset(now);
     }
 
+    /// The capture failed or stopped mid-run: abandon the extrapolated time
+    /// instead of leaving the timer running forever without a stop packet.
+    pub fn external_disconnected(&mut self, now: f64) {
+        if self.external && self.state == TimerState::Running {
+            self.reset(now);
+        }
+    }
+
     /// Feed one decoded Stackmat packet. The external timer owns start/stop:
     /// a running packet starts (or updates) the solve, and an idle packet
     /// with the held final time stops it and records that exact time. A zero
@@ -1308,5 +1316,30 @@ mod tests {
         // Keyboard control works again once external mode is off.
         timer.key_down("space", T0 + 2_000.0);
         assert_eq!(timer.state(), TimerState::Holding);
+    }
+
+    #[test]
+    fn an_external_disconnect_abandons_a_running_run() {
+        let mut timer = Timer::new();
+        timer.set_external_mode(true, T0);
+        timer.external_packet(external_packet(true, 1_200.0), T0);
+        assert_eq!(timer.state(), TimerState::Running);
+
+        timer.external_disconnected(T0 + 100.0);
+        assert_eq!(timer.state(), TimerState::Idle);
+        assert_eq!(timer.snapshot(T0 + 100.0).elapsed_ms, 0.0);
+        assert!(timer.external_mode());
+    }
+
+    #[test]
+    fn an_external_disconnect_keeps_a_held_result() {
+        let mut timer = Timer::new();
+        timer.set_external_mode(true, T0);
+        timer.external_packet(external_packet(true, 100.0), T0);
+        timer.external_packet(external_packet(false, 1_500.0), T0 + 100.0);
+        assert_eq!(timer.state(), TimerState::Stopped);
+        timer.external_disconnected(T0 + 100.0);
+        assert_eq!(timer.state(), TimerState::Stopped);
+        assert_eq!(timer.last_result_ms(), Some(1_500.0));
     }
 }
