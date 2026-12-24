@@ -1,12 +1,14 @@
 # Development builds: glibc Linux tarballs and Flatpaks for x86_64/aarch64, a
-# musl Linux tarball for aarch64, plus an x86_64 Windows bundle, attached to one
-# rolling pre-release rather than published as a release per version.
+# musl Linux tarball for aarch64, an arm64 macOS tarball, plus x86_64 Windows
+# bundles, attached to one rolling pre-release rather than published as a
+# release per version.
 #
 # The Linux architectures build natively. The glibc tarball builds on Ubuntu
 # 26.04, the musl tarball inside Alpine 3.24 on the arm64 runner, and the
-# Flatpak builds inside org.gnome.Platform//51. The Windows job uses MSVC GTK
-# and libadwaita and V8, because JavaScriptCoreGTK is not packaged for Windows.
-# No Linux architecture is cross-compiled.
+# Flatpak builds inside org.gnome.Platform//51. The macOS job uses Homebrew
+# GTK 4 and libadwaita and builds on arm64. The Windows job uses MSVC GTK
+# and libadwaita. macOS and Windows use V8, because JavaScriptCoreGTK is not
+# packaged for them. No Linux architecture is cross-compiled.
 #
 # The version lives in Cargo.toml only (AGENTS.md invariant 8), and every push
 # to `main` builds the same unreleased version, so the artifact names carry the
@@ -201,6 +203,57 @@ jobs:
           manifest-path: packaging/flatpak/io.github.xlucn.PuzzleTimer.json
           arch: ${{ matrix.arch }}
           cache-key: flatpak-${{ matrix.arch }}-${{ github.sha }}
+
+  # macOS arm64 uses the Homebrew GTK 4/libadwaita runtime and the V8 engine,
+  # since JavaScriptCoreGTK is not packaged for macOS. The tarball is the
+  # Meson install tree under /usr/local and expects the same Homebrew runtime
+  # on the target Mac.
+  macos:
+    needs: version
+    runs-on: macos-15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install the build dependencies
+        run: |
+          brew install gtk4 libadwaita meson desktop-file-utils gettext pkgconf
+          echo "$(brew --prefix gettext)/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig" >> "$GITHUB_ENV"
+          export PATH="$(brew --prefix gettext)/bin:$PATH"
+          pkg-config --modversion gtk4 libadwaita-1
+          msgfmt --version
+
+      - name: Stamp the nightly version
+        if: needs.version.outputs.suffix != ''
+        run: echo "PUZZLE_TIMER_VERSION=${{ needs.version.outputs.label }}" >> "$GITHUB_ENV"
+
+      - name: Test and sweep every scramble type
+        run: |
+          cargo test --locked --features v8-engine
+          sweep=$(cargo run --locked --release --features v8-engine --bin scramble_sweep)
+          echo "$sweep"
+          if [[ "$sweep" != *"OK=206 empty=0 images=177 failures=0 total=206"* ]]; then
+            echo "The V8 engine did not pass the 206-type scramble sweep" >&2
+            exit 1
+          fi
+
+      - name: Build and package the install tree
+        run: |
+          label="${{ needs.version.outputs.label }}"
+          suffix="${{ needs.version.outputs.suffix }}"
+          meson setup builddir --buildtype=release --prefix=/usr/local
+          DESTDIR="$PWD/stage/puzzle-timer" meson install -C builddir
+          tar -C stage -czf "puzzle-timer-$label$suffix-macos-arm64.tar.gz" puzzle-timer
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-macos-arm64
+          path: puzzle-timer-*-macos-arm64.tar.gz
+          if-no-files-found: error
 
   # Two engines, two artifacts. V8 is the default and carries the engine in the
   # executable; Chakra uses the in-box chakra.dll, so the lite build is a
@@ -418,7 +471,7 @@ jobs:
   # for their files; a pull request still builds but must not touch it, and a
   # version tag goes to `release` instead.
   publish:
-    needs: [version, tarball, musl, flatpak, windows]
+    needs: [version, tarball, musl, flatpak, macos, windows]
     if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
@@ -448,6 +501,7 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer$suffix-linux-$arch.flatpak"
           done
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer$suffix-linux-aarch64-musl.tar.gz"
+          mv "dist/puzzle-timer-$label$suffix-macos-arm64.tar.gz" "out/puzzle-timer$suffix-macos-arm64.tar.gz"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer$suffix-windows-x86_64.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer$suffix-windows-x86_64-lite.zip"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
@@ -460,6 +514,7 @@ jobs:
             echo "- \`puzzle-timer$suffix-linux-x86_64.tar.gz\` and \`puzzle-timer$suffix-linux-aarch64.tar.gz\` — the files they install into \`/usr\`"
             echo "- \`puzzle-timer$suffix-linux-aarch64-musl.tar.gz\` — the same files built on Alpine Linux (musl) for aarch64"
             echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
+            echo "- \`puzzle-timer$suffix-macos-arm64.tar.gz\` — the macOS arm64 install tree under \`/usr/local\`, built with V8; requires Homebrew GTK 4 and libadwaita"
             echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; double-click \`Puzzle Timer.exe\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
             echo
@@ -478,7 +533,7 @@ jobs:
   # A `v*` tag: the same files, named after the version, with that version's
   # CHANGELOG section as the notes.
   release:
-    needs: [version, tarball, musl, flatpak, windows]
+    needs: [version, tarball, musl, flatpak, macos, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -524,6 +579,7 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer-$version-linux-$arch.flatpak"
           done
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer-$version-linux-aarch64-musl.tar.gz"
+          mv "dist/puzzle-timer-$label$suffix-macos-arm64.tar.gz" "out/puzzle-timer-$version-macos-arm64.tar.gz"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer-$version-windows-x86_64.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer-$version-windows-x86_64-lite.zip"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
