@@ -15,7 +15,7 @@ const MAX_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 
 /// `value` as JSON: an integer when it is whole, a float otherwise.
 pub fn to_value(value: f64) -> Value {
-    if value.is_finite() && value.fract() == 0.0 && value.abs() < MAX_EXACT_INTEGER {
+    if value.is_finite() && value.fract() == 0.0 && value.abs() <= MAX_EXACT_INTEGER {
         return Value::from(value as i64);
     }
     Number::from_f64(value).map_or(Value::Null, Value::Number)

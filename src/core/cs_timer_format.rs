@@ -189,7 +189,7 @@ fn read_name(meta: Option<&Map<String, Value>>, index: u64) -> String {
 
 /// `String(number)` for the finite values a name can hold.
 fn format_js_number(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
+    if value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_992.0 {
         format!("{}", value as i64)
     } else {
         format!("{value}")
