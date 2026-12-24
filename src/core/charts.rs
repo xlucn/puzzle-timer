@@ -18,17 +18,67 @@ const STEPS: [f64; 10] = [
     100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0, 50_000.0, 100_000.0,
 ];
 
+/// Upper bound on the number of bins/ticks a chart may allocate. The normal
+/// step ladder tops out at 100 s, which turns an absurd imported time into
+/// millions of bins; beyond this range the step grows past the ladder instead.
+const MAX_STEPS: usize = 256;
+
 /// Roughly ten bins across the range, snapped to the ladder — csTimer's
 /// `getBestDiff()` with automatic precision. A range of one solve still gets
-/// the 100 ms floor rather than a zero-width bin.
-fn choose_step(range_ms: f64) -> f64 {
-    let target = range_ms / 10.0;
-    for step in STEPS {
-        if target < step {
-            return step;
+/// the 100 ms floor rather than a zero-width bin. Extremely wide ranges grow
+/// the step beyond the ladder so the chart stays bounded, and `magnitude_ms`
+/// keeps the step wider than the floating-point resolution at that scale.
+fn choose_step(range_ms: f64, magnitude_ms: f64) -> f64 {
+    let range = if range_ms.is_finite() && range_ms >= 0.0 {
+        range_ms
+    } else {
+        magnitude_ms.abs()
+    };
+    let target = range / 10.0;
+    let mut step = STEPS[STEPS.len() - 1];
+    for candidate in STEPS {
+        if target < candidate {
+            step = candidate;
+            break;
         }
     }
-    STEPS[STEPS.len() - 1]
+    let budget = range / MAX_STEPS as f64;
+    let resolution = magnitude_ms.abs() * f64::EPSILON * 16.0;
+    let floor = if budget.is_finite() { budget } else { f64::MAX };
+    let floor = if resolution.is_finite() {
+        floor.max(resolution)
+    } else {
+        floor
+    };
+    while step < floor {
+        let next = step * 2.0;
+        if !next.is_finite() || next == step {
+            return f64::MAX;
+        }
+        step = next;
+    }
+    if step.is_finite() && step > 0.0 {
+        step
+    } else {
+        f64::MAX
+    }
+}
+
+/// Snap to a whole step, clamping to a finite bound if the product would
+/// overflow past `f64::MAX`.
+fn snap(value: f64, step_ms: f64, upward: bool) -> f64 {
+    let ratio = value / step_ms;
+    if !ratio.is_finite() {
+        return value;
+    }
+    let snapped = if upward { ratio.ceil() } else { ratio.floor() } * step_ms;
+    if snapped.is_finite() {
+        snapped
+    } else if upward {
+        f64::MAX
+    } else {
+        f64::MIN
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,25 +128,35 @@ pub fn histogram(times: &[f64]) -> Option<Histogram> {
         return None;
     }
 
-    let step_ms = choose_step(worst - best);
-    let first = (best / step_ms).floor() as i64;
-    let last = (worst / step_ms).floor() as i64;
+    let step_ms = choose_step(worst - best, best.abs().max(worst.abs()));
+    let first = (best / step_ms).floor();
+    let last = (worst / step_ms).floor();
+    let raw_bins = if last.is_finite() && first.is_finite() {
+        (last - first).clamp(0.0, MAX_STEPS as f64 + 1.0)
+    } else {
+        0.0
+    };
+    let bin_count = raw_bins as usize + 1;
+    let last_offset = (bin_count - 1) as i64;
     let mut counts: HashMap<i64, usize> = HashMap::new();
     for &time in times {
         if !time.is_finite() {
             continue;
         }
-        *counts.entry((time / step_ms).floor() as i64).or_insert(0) += 1;
+        let offset = ((time / step_ms).floor() - first) as i64;
+        *counts.entry(offset.clamp(0, last_offset)).or_insert(0) += 1;
     }
 
-    let mut bins = Vec::with_capacity((last - first + 1).max(0) as usize);
+    let mut bins = Vec::with_capacity(bin_count);
     let mut cumulative = 0;
-    for index in first..=last {
-        let count = counts.get(&index).copied().unwrap_or(0);
+    for offset in 0..bin_count {
+        let index = first + offset as f64;
+        let start_ms = index * step_ms;
+        let count = counts.get(&(offset as i64)).copied().unwrap_or(0);
         cumulative += count;
         bins.push(HistogramBin {
-            start_ms: index as f64 * step_ms,
-            end_ms: (index + 1) as f64 * step_ms,
+            start_ms,
+            end_ms: start_ms + step_ms,
             count,
             cumulative,
         });
@@ -169,13 +229,40 @@ pub fn trend(times: &[f64]) -> Option<Trend> {
         return None;
     }
 
-    let step_ms = choose_step(worst - best);
-    let plot_min_ms = (best / step_ms).floor() * step_ms;
-    let mut plot_max_ms = (worst / step_ms).ceil() * step_ms;
-    if plot_max_ms == plot_min_ms {
-        plot_max_ms = plot_min_ms + step_ms;
+    let step_ms = choose_step(worst - best, best.abs().max(worst.abs()));
+    let mut plot_min_ms = snap(best, step_ms, false);
+    let mut plot_max_ms = snap(worst, step_ms, true);
+    if plot_max_ms <= plot_min_ms {
+        let upper = plot_min_ms + step_ms;
+        if upper.is_finite() && upper > plot_min_ms {
+            plot_max_ms = upper;
+        } else {
+            let lower = plot_max_ms - step_ms;
+            if lower.is_finite() && lower < plot_max_ms {
+                plot_min_ms = lower;
+            } else {
+                plot_min_ms = best;
+                plot_max_ms = worst;
+                if plot_max_ms <= plot_min_ms {
+                    let delta = (best.abs() * f64::EPSILON).max(f64::MIN_POSITIVE);
+                    plot_min_ms = best;
+                    plot_max_ms = best + delta;
+                    if !(plot_max_ms > plot_min_ms) {
+                        plot_min_ms = best - delta;
+                    }
+                }
+            }
+        }
     }
-    let height_ms = plot_max_ms - plot_min_ms;
+
+    let raw_height = plot_max_ms - plot_min_ms;
+    let scale = if raw_height.is_finite() && raw_height > 0.0 {
+        1.0
+    } else {
+        plot_min_ms.abs().max(plot_max_ms.abs()).max(1.0)
+    };
+    let scaled_min = plot_min_ms / scale;
+    let scaled_height = plot_max_ms / scale - scaled_min;
 
     let total = times.len();
     let x_at = |index: usize| -> f64 {
@@ -185,7 +272,13 @@ pub fn trend(times: &[f64]) -> Option<Trend> {
             index as f64 / (total - 1) as f64
         }
     };
-    let y_at = |value: f64| -> f64 { ((value - plot_min_ms) / height_ms).clamp(0.0, 1.0) };
+    let y_at = |value: f64| -> f64 {
+        if scaled_height > 0.0 && scaled_height.is_finite() {
+            ((value / scale - scaled_min) / scaled_height).clamp(0.0, 1.0)
+        } else {
+            0.5
+        }
+    };
 
     let mut raw = Vec::new();
     for (index, &time) in times.iter().enumerate() {
@@ -215,14 +308,28 @@ pub fn trend(times: &[f64]) -> Option<Trend> {
         series.push(TrendSeries { kind, points });
     }
 
-    let mut ticks = Vec::new();
-    let mut value_ms = plot_min_ms;
-    while value_ms <= plot_max_ms {
+    let span_steps = (plot_max_ms - plot_min_ms) / step_ms;
+    let tick_count = if span_steps.is_finite() && span_steps >= 0.0 {
+        (span_steps.floor() as usize)
+            .saturating_add(1)
+            .min(MAX_STEPS + 2)
+    } else {
+        MAX_STEPS + 2
+    };
+    let mut ticks = Vec::with_capacity(tick_count);
+    for index in 0..tick_count {
+        let value_ms = plot_min_ms + index as f64 * step_ms;
+        if !value_ms.is_finite()
+            || ticks
+                .last()
+                .is_some_and(|previous: &TrendTick| value_ms <= previous.value_ms)
+        {
+            break;
+        }
         ticks.push(TrendTick {
             value_ms,
-            y: (value_ms - plot_min_ms) / height_ms,
+            y: y_at(value_ms),
         });
-        value_ms += step_ms;
     }
     Some(Trend {
         series,
@@ -302,6 +409,17 @@ mod tests {
         let chart = histogram(&[0.0, 5_000_000.0]).expect("finite solves");
         assert_eq!(chart.step_ms, 100_000.0);
         assert_eq!(chart.bins.len(), 51);
+    }
+
+    #[test]
+    fn bounds_the_bins_and_ticks_for_an_absurd_finite_range() {
+        let huge = 86_400_000_000_000.0; // billions of days
+        let chart = histogram(&[0.0, 1_000.0, huge]).expect("finite solves");
+        assert!(chart.bins.len() <= MAX_STEPS + 2, "{}", chart.bins.len());
+        assert_eq!(chart.bins.iter().map(|bin| bin.count).sum::<usize>(), 3);
+
+        let view = trend(&[0.0, 1_000.0, huge]).expect("finite solves");
+        assert!(view.ticks.len() <= MAX_STEPS + 2, "{}", view.ticks.len());
     }
 
     #[test]
