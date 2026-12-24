@@ -138,9 +138,7 @@ impl App {
 
         // Retire the old stream before starting a new one. Its pending event
         // stream is tied to the previous epoch and stops when it wakes.
-        let epoch = self.timer_input_epoch.get().wrapping_add(1);
-        self.timer_input_epoch.set(epoch);
-        *self.timer_input.borrow_mut() = None;
+        let epoch = self.retire_timer_input();
 
         if !prefs.stackmat_input {
             return;
@@ -174,6 +172,20 @@ impl App {
             }
             app.install_timer_input(epoch, result);
         });
+    }
+
+    /// Drop the active capture and invalidate any start still in flight, so
+    /// closing the window kills the recorder subprocess instead of orphaning
+    /// it after the app exits.
+    pub(super) fn stop_timer_input(&self) {
+        let _ = self.retire_timer_input();
+    }
+
+    fn retire_timer_input(&self) -> u64 {
+        let epoch = self.timer_input_epoch.get().wrapping_add(1);
+        self.timer_input_epoch.set(epoch);
+        *self.timer_input.borrow_mut() = None;
+        epoch
     }
 
     fn install_timer_input(&self, epoch: u64, result: Result<StackmatCapture, String>) {

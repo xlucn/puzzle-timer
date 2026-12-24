@@ -569,7 +569,9 @@ pub fn build_window(application: &adw::Application) {
     // ---- close -------------------------------------------------------------
     {
         let state = Rc::clone(&app.state);
+        let slot = Rc::clone(&app.slot);
         window.connect_close_request(move |_| {
+            with_app(&slot, |app| app.stop_timer_input());
             state.flush();
             glib::Propagation::Proceed
         });
@@ -836,8 +838,10 @@ fn install_actions(app: &Rc<App>, application: &adw::Application) {
     let quit = gtk::gio::SimpleAction::new("quit", None);
     {
         let state = Rc::clone(&app.state);
+        let slot = Rc::clone(&app.slot);
         let application = application.clone();
         quit.connect_activate(move |_, _| {
+            with_app(&slot, |app| app.stop_timer_input());
             state.flush();
             application.quit();
         });
