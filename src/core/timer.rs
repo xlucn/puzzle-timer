@@ -190,6 +190,20 @@ impl Timer {
         }
     }
 
+    /// Return control to the keyboard/mouse timer without clearing a held
+    /// result. Used when no Stackmat signal was detected: a running external
+    /// solve is abandoned, while a stopped time stays on screen.
+    pub fn fall_back_to_local(&mut self, now: f64) -> bool {
+        if !self.external {
+            return false;
+        }
+        self.external = false;
+        if self.state == TimerState::Running {
+            self.reset(now);
+        }
+        true
+    }
+
     /// Feed one decoded Stackmat packet. The external timer owns start/stop:
     /// a running packet starts (or updates) the solve, and an idle packet
     /// with the held final time stops it and records that exact time. A zero
@@ -1375,6 +1389,37 @@ mod tests {
         timer.external_packet(external_packet(false, 1_500.0), T0 + 100.0);
         assert_eq!(timer.state(), TimerState::Stopped);
         timer.external_disconnected(T0 + 100.0);
+        assert_eq!(timer.state(), TimerState::Stopped);
+        assert_eq!(timer.last_result_ms(), Some(1_500.0));
+    }
+
+    #[test]
+    fn falling_back_to_local_abandons_a_running_external_solve() {
+        let mut timer = no_inspection();
+        timer.set_external_mode(true, T0);
+        timer.external_packet(external_packet(true, 1_000.0), T0 + 1_000.0);
+        assert_eq!(timer.state(), TimerState::Running);
+
+        assert!(timer.fall_back_to_local(T0 + 1_500.0));
+        assert!(!timer.external_mode());
+        assert_eq!(timer.state(), TimerState::Idle);
+        assert_eq!(timer.last_result_ms(), None);
+        assert!(!timer.fall_back_to_local(T0 + 1_600.0));
+
+        timer.key_down("space", T0 + 2_000.0);
+        assert_eq!(timer.state(), TimerState::Holding);
+    }
+
+    #[test]
+    fn falling_back_to_local_keeps_a_held_external_result() {
+        let mut timer = Timer::new();
+        timer.set_external_mode(true, T0);
+        timer.external_packet(external_packet(true, 100.0), T0);
+        timer.external_packet(external_packet(false, 1_500.0), T0 + 100.0);
+        assert_eq!(timer.state(), TimerState::Stopped);
+
+        assert!(timer.fall_back_to_local(T0 + 3_000.0));
+        assert!(!timer.external_mode());
         assert_eq!(timer.state(), TimerState::Stopped);
         assert_eq!(timer.last_result_ms(), Some(1_500.0));
     }

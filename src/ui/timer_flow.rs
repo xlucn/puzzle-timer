@@ -127,10 +127,11 @@ impl App {
     /// any running capture with one for the currently selected audio source.
     pub(super) fn restart_timer_input(&self) {
         let prefs = self.preferences.borrow().clone();
-        self.timer
-            .borrow_mut()
-            .set_external_mode(prefs.stackmat_input, now_ms());
-        self.timer_view.set_external_mode(prefs.stackmat_input);
+        // Stay on the local keyboard/mouse timer until a Stackmat packet is
+        // actually decoded; a missing timer or a failed capture must not lock
+        // the user out of starting a solve.
+        self.timer.borrow_mut().set_external_mode(false, now_ms());
+        self.timer_view.set_external_mode(false);
         self.timer_view.set_no_signal(false);
         self.timer_input_last_packet.set(None);
         self.timer_input_no_signal.set(false);
@@ -224,8 +225,8 @@ impl App {
                         .is_none_or(|at| now_ms() - at >= TIMER_SIGNAL_TIMEOUT_MS);
                     if silent != app.timer_input_no_signal.get() {
                         if silent {
-                            let now = now_ms();
-                            app.timer.borrow_mut().external_disconnected(now);
+                            app.fall_back_to_local_timer(now_ms());
+                            app.toast_timer_no_signal();
                         }
                         app.timer_input_no_signal.set(silent);
                         app.timer_view.set_no_signal(silent);
@@ -236,9 +237,23 @@ impl App {
             }
             Err(detail) => {
                 eprintln!("[stackmat] {detail}");
+                self.timer_input_last_packet.set(None);
+                self.timer_input_no_signal.set(false);
+                self.timer_view.set_no_signal(false);
+                self.ensure_ticking();
                 self.toast_timer_input_failed();
             }
         }
+    }
+
+    /// Leave external mode for the local timer, abandoning a running external
+    /// solve while keeping any held result visible.
+    fn fall_back_to_local_timer(&self, now: f64) -> bool {
+        let was_external = self.timer.borrow_mut().fall_back_to_local(now);
+        if was_external {
+            self.timer_view.set_external_mode(false);
+        }
+        was_external
     }
 
     fn on_timer_input_event(&self, epoch: u64, event: StackmatEvent) {
@@ -252,13 +267,23 @@ impl App {
                 if self.timer_input_no_signal.replace(false) {
                     self.timer_view.set_no_signal(false);
                 }
+                let should_engage = {
+                    let timer = self.timer.borrow();
+                    self.preferences.borrow().stackmat_input
+                        && !timer.external_mode()
+                        && matches!(timer.state(), TimerState::Idle | TimerState::Stopped)
+                };
+                if should_engage {
+                    self.timer.borrow_mut().set_external_mode(true, now);
+                    self.timer_view.set_external_mode(true);
+                }
                 self.timer.borrow_mut().external_packet(packet, now);
                 self.ensure_ticking();
             }
             StackmatEvent::Error(detail) => {
                 eprintln!("[stackmat] {detail}");
                 let now = now_ms();
-                self.timer.borrow_mut().external_disconnected(now);
+                self.fall_back_to_local_timer(now);
                 self.timer_input_last_packet.set(None);
                 self.timer_input_no_signal.set(false);
                 self.timer_view.set_no_signal(false);
@@ -272,6 +297,14 @@ impl App {
     fn toast_timer_input_failed(&self) {
         let toast = adw::Toast::builder()
             .title(t0(MessageKey::ToastTimerInputFailed))
+            .timeout(10)
+            .build();
+        self.toast_overlay.add_toast(toast);
+    }
+
+    fn toast_timer_no_signal(&self) {
+        let toast = adw::Toast::builder()
+            .title(t0(MessageKey::TimerHintExternalNoSignal))
             .timeout(10)
             .build();
         self.toast_overlay.add_toast(toast);
