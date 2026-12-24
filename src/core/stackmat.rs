@@ -110,7 +110,11 @@ pub struct StackmatDecoder {
     block: usize,
     window: usize,
     pending: Vec<i16>,
-    history: VecDeque<i16>,
+    /// Monotonic queues over the current `window`, kept as (sample index,
+    /// value), so the rail estimate updates in O(1) amortised per sample
+    /// instead of rescanning the whole 250 ms window every block.
+    min_queue: VecDeque<(u64, i16)>,
+    max_queue: VecDeque<(u64, i16)>,
     processed: u64,
     level: bool,
     low_run: u64,
@@ -128,7 +132,8 @@ impl StackmatDecoder {
             block: ((f64::from(rate) * BLOCK_SECONDS) as usize).max(1),
             window: ((f64::from(rate) * WINDOW_SECONDS) as usize).max(1),
             pending: Vec::new(),
-            history: VecDeque::new(),
+            min_queue: VecDeque::new(),
+            max_queue: VecDeque::new(),
             processed: 0,
             level: false,
             low_run: 0,
@@ -170,17 +175,44 @@ impl StackmatDecoder {
     }
 
     fn process_block(&mut self, block: &[i16], packets: &mut Vec<StackmatPacket>) {
-        self.history.extend(block.iter().copied());
-        while self.history.len() > self.window {
-            self.history.pop_front();
+        let start = self.processed;
+        let end = start + block.len() as u64;
+        for (offset, &sample) in block.iter().enumerate() {
+            let index = start + offset as u64;
+            while self
+                .min_queue
+                .back()
+                .is_some_and(|&(_, value)| value >= sample)
+            {
+                self.min_queue.pop_back();
+            }
+            self.min_queue.push_back((index, sample));
+            while self
+                .max_queue
+                .back()
+                .is_some_and(|&(_, value)| value <= sample)
+            {
+                self.max_queue.pop_back();
+            }
+            self.max_queue.push_back((index, sample));
         }
-
-        let mut min = i16::MAX;
-        let mut max = i16::MIN;
-        for &sample in &self.history {
-            min = min.min(sample);
-            max = max.max(sample);
+        let cutoff = end.saturating_sub(self.window as u64);
+        while self
+            .min_queue
+            .front()
+            .is_some_and(|&(index, _)| index < cutoff)
+        {
+            self.min_queue.pop_front();
         }
+        while self
+            .max_queue
+            .front()
+            .is_some_and(|&(index, _)| index < cutoff)
+        {
+            self.max_queue.pop_front();
+        }
+        let min = self.min_queue.front().map_or(i16::MAX, |&(_, value)| value);
+        let max = self.max_queue.front().map_or(i16::MIN, |&(_, value)| value);
         let swing = f32::from(max) - f32::from(min);
         if swing < MIN_SWING {
             // No usable signal: the line is treated as physically low. A
