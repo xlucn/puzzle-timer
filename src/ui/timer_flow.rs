@@ -181,6 +181,10 @@ impl App {
             Ok(capture) => {
                 let events = capture.events();
                 *self.timer_input.borrow_mut() = Some(capture);
+                // Give a fresh capture the same three-second grace period as a
+                // later packet gap, rather than declaring silence on its first
+                // 250 ms check before the timer's first packet has arrived.
+                self.timer_input_last_packet.set(Some(now_ms()));
                 let slot = self.slot.clone();
                 glib::spawn_future_local(async move {
                     while let Ok(event) = events.recv().await {
