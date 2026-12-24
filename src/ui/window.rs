@@ -613,10 +613,10 @@ fn install_keys(app: &Rc<App>, start_target: &gtk::Box) {
             let Some(app) = app else {
                 return glib::Propagation::Proceed;
             };
-            // An entry or dialog field owns its typing; the timer controller
-            // must not swallow spaces or Escape before the focused widget sees
-            // them.
-            if text_input_focused(app.window.upcast_ref::<gtk::Window>()) {
+            // An entry or a presented dialog owns its keys; the timer
+            // controller must not swallow spaces or Escape before the focused
+            // widget sees them.
+            if focus_owns_keys(app.window.upcast_ref::<gtk::Window>()) {
                 return glib::Propagation::Proceed;
             }
             let Some(id) = key_id(keyval) else {
@@ -681,13 +681,15 @@ fn install_keys(app: &Rc<App>, start_target: &gtk::Box) {
     start_target.add_controller(gesture);
 }
 
-/// Whether focus is inside a text-editing widget, whose keys belong to it.
-fn text_input_focused(window: &gtk::Window) -> bool {
+/// Whether focus is inside a text-editing widget or a presented dialog, whose
+/// keys belong to it rather than to the timer.
+fn focus_owns_keys(window: &gtk::Window) -> bool {
     let mut widget = gtk::prelude::RootExt::focus(window);
     while let Some(current) = widget {
         if current.is::<gtk::Text>()
             || current.is::<gtk::TextView>()
             || current.is::<gtk::SpinButton>()
+            || current.is::<adw::Dialog>()
         {
             return true;
         }
