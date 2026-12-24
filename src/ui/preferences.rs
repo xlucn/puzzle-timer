@@ -388,7 +388,7 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         .build();
     {
         let app = app.slot.clone();
-        let dialog = dialog.clone();
+        let dialog = dialog.downgrade();
         language.connect_selected_notify(move |row| {
             if let Some(app) = app.borrow().clone() {
                 let language = LANGUAGES
@@ -402,7 +402,9 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
                 app.preferences.borrow_mut().language = language;
                 let prefs = app.preferences.borrow().clone();
                 app.state.set_preferences(prefs);
-                dialog.add_toast(adw::Toast::new(&t0(MessageKey::PrefsLanguageRestart)));
+                if let Some(dialog) = dialog.upgrade() {
+                    dialog.add_toast(adw::Toast::new(&t0(MessageKey::PrefsLanguageRestart)));
+                }
             }
         });
     }
@@ -514,9 +516,12 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
     // for every letter typed.
     let commit_pre_scramble: Rc<dyn Fn()> = {
         let slot = app.slot.clone();
-        let pre_scramble = pre_scramble.clone();
+        let pre_scramble = pre_scramble.downgrade();
         Rc::new(move || {
             let Some(app) = slot.borrow().clone() else {
+                return;
+            };
+            let Some(pre_scramble) = pre_scramble.upgrade() else {
                 return;
             };
             let text = pre_scramble.text().trim().to_string();
