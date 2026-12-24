@@ -20,8 +20,9 @@
 //! when an index is corrupted or hand-edited. `_index.json` cannot be mistaken
 //! for a session file: generated ids never start with `_`.
 //!
-//! Writes are atomic — the bytes go to `<file>.tmp` first and are renamed over
-//! the target, so a crash mid-write can never truncate a session. Solves are
+//! Writes are atomic — the bytes go to a unique sibling temp file first and
+//! are renamed over the target, so a crash mid-write can never truncate a
+//! session or make two writers share a temp path. Solves are
 //! also queued: [`Store::schedule_save`] serialises *now* and [`Store::flush`]
 //! writes whatever is pending, so a solve every few seconds does not deserve a
 //! write each time and a solve recorded a millisecond before quitting still
@@ -32,15 +33,19 @@
 //! reported instead of being overwritten — losing a whole session silently
 //! would be the worst possible failure for a timer.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
 use crate::core::preferences::{PREFERENCES_FILE_VERSION, Preferences, normalize_preferences};
+use crate::core::scramble_types::is_scramble_type;
 use crate::core::session::{MAX_COMMENT_LENGTH, Solve};
 use crate::core::session_library::{MAX_ID_LENGTH, MAX_NAME_LENGTH, SessionEntry};
 
@@ -158,6 +163,9 @@ pub struct Store {
     /// Absolute file path → serialised JSON, one entry per file with an
     /// unsaved change.
     pending: HashMap<PathBuf, String>,
+    /// Files that could not be read or moved aside. Writing over them would
+    /// destroy data this run never managed to load.
+    protected: RefCell<HashSet<PathBuf>>,
 }
 
 impl Default for Store {
@@ -177,11 +185,26 @@ impl Store {
         Self {
             data_home: data_home.into(),
             pending: HashMap::new(),
+            protected: RefCell::new(HashSet::new()),
         }
     }
 
     pub fn data_home(&self) -> &Path {
         &self.data_home
+    }
+
+    fn protect(&self, file: &Path) {
+        self.protected.borrow_mut().insert(file.to_path_buf());
+    }
+
+    /// Move an unreadable/corrupt file aside; if that fails, protect it from
+    /// being overwritten later in this run.
+    fn set_aside(&self, file: &Path, why: &str) -> String {
+        let (notice, moved) = quarantine(file, why);
+        if !moved {
+            self.protect(file);
+        }
+        notice
     }
 
     fn app_dir(&self) -> PathBuf {
@@ -232,9 +255,10 @@ impl Store {
                 };
             }
             Err(error) => {
+                let notice = self.set_aside(&file, &format!("unreadable ({error})"));
                 return LoadResult {
                     solves: Vec::new(),
-                    notice: Some(format!("{} could not be read: {error}", file.display())),
+                    notice: Some(notice),
                 };
             }
         };
@@ -244,26 +268,26 @@ impl Store {
             Err(_) => {
                 return LoadResult {
                     solves: Vec::new(),
-                    notice: Some(quarantine(&file, "not valid JSON")),
+                    notice: Some(self.set_aside(&file, "not valid JSON")),
                 };
             }
         };
         let Some(object) = parsed.as_object() else {
             return LoadResult {
                 solves: Vec::new(),
-                notice: Some(quarantine(&file, "unrecognised format")),
+                notice: Some(self.set_aside(&file, "unrecognised format")),
             };
         };
         if object.get("version").and_then(Value::as_u64) != Some(SESSION_FILE_VERSION) {
             return LoadResult {
                 solves: Vec::new(),
-                notice: Some(quarantine(&file, "unrecognised format")),
+                notice: Some(self.set_aside(&file, "unrecognised format")),
             };
         }
         let Some(entries) = object.get("solves").and_then(Value::as_array) else {
             return LoadResult {
                 solves: Vec::new(),
-                notice: Some(quarantine(&file, "unrecognised format")),
+                notice: Some(self.set_aside(&file, "unrecognised format")),
             };
         };
 
@@ -276,11 +300,19 @@ impl Store {
             }
         }
 
-        LoadResult {
-            solves,
-            notice: (skipped > 0)
-                .then(|| format!("{}: skipped {skipped} unreadable solve(s)", file.display())),
-        }
+        let notice = (skipped > 0).then(|| {
+            // Keep a full copy of the original before any later save replaces
+            // the entries this run could not understand.
+            let (saved, copied) = preserve_copy(&file, "unreadable solves");
+            if !copied {
+                self.protect(&file);
+            }
+            format!(
+                "{}: skipped {skipped} unreadable solve(s); {saved}",
+                file.display()
+            )
+        });
+        LoadResult { solves, notice }
     }
 
     /// Read the index. A missing index means "start from the files" (fresh
@@ -297,47 +329,68 @@ impl Store {
                 return self.rebuilt_index(None);
             }
             Err(error) => {
-                return self.rebuilt_index(Some(format!(
-                    "{} could not be read: {error}",
-                    file.display()
-                )));
+                let notice = self.set_aside(&file, &format!("unreadable ({error})"));
+                let mut index = self.rebuilt_index(Some(notice));
+                if self.protected.borrow().contains(&file) {
+                    index.rebuilt = false;
+                }
+                return index;
             }
         };
 
         let parsed: Value = match serde_json::from_str(&raw) {
             Ok(parsed) => parsed,
-            Err(_) => return self.rebuilt_index(Some(quarantine(&file, "not valid JSON"))),
+            Err(_) => return self.rebuilt_from_bad_index(&file, "not valid JSON"),
         };
         let Some(object) = parsed.as_object() else {
-            return self.rebuilt_index(Some(quarantine(&file, "unrecognised format")));
+            return self.rebuilt_from_bad_index(&file, "unrecognised format");
         };
         if object.get("version").and_then(Value::as_u64) != Some(INDEX_FILE_VERSION) {
-            return self.rebuilt_index(Some(quarantine(&file, "unrecognised format")));
+            return self.rebuilt_from_bad_index(&file, "unrecognised format");
         }
         let Some(entries) = object.get("sessions").and_then(Value::as_array) else {
-            return self.rebuilt_index(Some(quarantine(&file, "unrecognised format")));
+            return self.rebuilt_from_bad_index(&file, "unrecognised format");
         };
 
         let mut sessions: Vec<SessionEntry> = Vec::with_capacity(entries.len());
         let mut seen: HashSet<String> = HashSet::new();
+        let mut seen_names: HashSet<String> = HashSet::new();
         let mut skipped = 0;
+        let mut normalised = false;
         for entry in entries {
-            let Some(candidate) = entry_from(entry) else {
+            let Some((mut candidate, sanitised)) = entry_from(entry) else {
                 skipped += 1;
                 continue;
             };
+            normalised |= sanitised;
             if !seen.insert(candidate.id.clone()) {
                 skipped += 1;
                 continue;
+            }
+            if !seen_names.insert(candidate.name.to_lowercase()) {
+                let base = candidate.name.clone();
+                let mut suffix = 2usize;
+                loop {
+                    let tail = format!(" ({suffix})");
+                    let keep = MAX_NAME_LENGTH.saturating_sub(tail.chars().count());
+                    let prefix: String = base.chars().take(keep).collect();
+                    let renamed = format!("{}{}", prefix.trim_end(), tail);
+                    if seen_names.insert(renamed.to_lowercase()) {
+                        candidate.name = renamed;
+                        break;
+                    }
+                    suffix += 1;
+                }
+                normalised = true;
             }
             sessions.push(candidate);
         }
 
         if sessions.is_empty() {
-            return self.rebuilt_index(Some(format!(
-                "{} listed no usable sessions; rebuilt from the files on disk",
-                file.display()
-            )));
+            return self.rebuilt_from_bad_index(
+                &file,
+                "listed no usable sessions; rebuilt from the files on disk",
+            );
         }
 
         let active = object.get("active").and_then(Value::as_str);
@@ -346,29 +399,49 @@ impl Store {
             .map(str::to_string)
             .unwrap_or_else(|| sessions[0].id.clone());
 
+        let mut reasons = Vec::new();
+        if skipped > 0 {
+            reasons.push(format!("skipped {skipped} unreadable session(s)"));
+        }
+        if normalised {
+            reasons.push("normalised session entries".to_string());
+        }
+        let notice =
+            (!reasons.is_empty()).then(|| format!("{}: {}", file.display(), reasons.join("; ")));
         IndexResult {
             sessions,
             active_id: Some(active_id),
-            notice: (skipped > 0).then(|| {
-                format!(
-                    "{}: skipped {skipped} unreadable session(s)",
-                    file.display()
-                )
-            }),
-            // A dropped active id or a skipped entry leaves a file that does
-            // not describe what the app is showing, so write it back.
-            rebuilt: skipped > 0 || known_active.is_none(),
+            notice,
+            // A dropped active id, a skipped entry or a normalised field
+            // leaves a file that does not describe what the app is showing,
+            // so write it back.
+            rebuilt: skipped > 0 || normalised || known_active.is_none(),
         }
     }
 
-    /// Use the session files as the index, marked for writing back.
+    fn rebuilt_from_bad_index(&self, file: &Path, why: &str) -> IndexResult {
+        let notice = self.set_aside(file, why);
+        let mut index = self.rebuilt_index(Some(notice));
+        if self.protected.borrow().contains(file) {
+            index.rebuilt = false;
+        }
+        index
+    }
+
+    /// Use the session files as the index, marked for writing back only when
+    /// the directory could be listed completely.
     fn rebuilt_index(&self, notice: Option<String>) -> IndexResult {
-        let (sessions, active_id) = self.rebuild_from_files();
+        let files = self.rebuild_from_files();
+        let notice = match (notice, files.problem) {
+            (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+            (Some(only), None) | (None, Some(only)) => Some(only),
+            (None, None) => None,
+        };
         IndexResult {
-            sessions,
-            active_id,
+            sessions: files.sessions,
+            active_id: files.active_id,
             notice,
-            rebuilt: true,
+            rebuilt: files.complete,
         }
     }
 
@@ -404,7 +477,7 @@ impl Store {
             Err(error) => {
                 return PreferencesResult {
                     preferences: normalize_preferences(None),
-                    notice: Some(format!("{} could not be read: {error}", file.display())),
+                    notice: Some(self.set_aside(&file, &format!("unreadable ({error})"))),
                 };
             }
         };
@@ -414,7 +487,7 @@ impl Store {
             Err(_) => {
                 return PreferencesResult {
                     preferences: normalize_preferences(None),
-                    notice: Some(quarantine(&file, "not valid JSON")),
+                    notice: Some(self.set_aside(&file, "not valid JSON")),
                 };
             }
         };
@@ -426,7 +499,7 @@ impl Store {
         if !recognised {
             return PreferencesResult {
                 preferences: normalize_preferences(None),
-                notice: Some(quarantine(&file, "unrecognised format")),
+                notice: Some(self.set_aside(&file, "unrecognised format")),
             };
         }
 
@@ -518,22 +591,46 @@ impl Store {
     /// `default.json`) and the recovery path after an index was quarantined:
     /// solves are never lost because a list of them broke. Names fall back to a
     /// humanised id, which is the best a file name can offer.
-    fn rebuild_from_files(&self) -> (Vec<SessionEntry>, Option<String>) {
-        let names = match fs::read_dir(self.sessions_dir()) {
-            Ok(entries) => entries
-                .filter_map(Result::ok)
-                .filter_map(|entry| entry.file_name().into_string().ok())
-                .collect::<Vec<String>>(),
+    fn rebuild_from_files(&self) -> RebuiltFiles {
+        let entries = match fs::read_dir(self.sessions_dir()) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                return RebuiltFiles {
+                    sessions: Vec::new(),
+                    active_id: None,
+                    complete: true,
+                    problem: None,
+                };
+            }
             Err(error) => {
-                if error.kind() != ErrorKind::NotFound {
-                    eprintln!(
-                        "[store] could not list {}: {error}",
-                        self.sessions_dir().display()
-                    );
-                }
-                return (Vec::new(), None);
+                let problem = format!("could not list {}: {error}", self.sessions_dir().display());
+                eprintln!("[store] {problem}");
+                return RebuiltFiles {
+                    sessions: Vec::new(),
+                    active_id: None,
+                    complete: false,
+                    problem: Some(problem),
+                };
             }
         };
+
+        let mut names = Vec::new();
+        let mut problem = None;
+        for entry in entries {
+            match entry {
+                Ok(entry) => {
+                    if let Ok(name) = entry.file_name().into_string() {
+                        names.push(name);
+                    }
+                }
+                Err(error) => {
+                    problem = Some(format!(
+                        "could not list all of {}: {error}",
+                        self.sessions_dir().display()
+                    ));
+                }
+            }
+        }
 
         let mut ids: Vec<&str> = names
             .iter()
@@ -550,7 +647,12 @@ impl Store {
         } else {
             sessions.first().map(|entry| entry.id.clone())
         };
-        (sessions, active_id)
+        RebuiltFiles {
+            sessions,
+            active_id,
+            complete: problem.is_none(),
+            problem,
+        }
     }
 
     /// Atomic: bytes to `<file>.tmp`, fsynced, then renamed over the target;
@@ -558,35 +660,83 @@ impl Store {
     fn write_atomically(&self, file: &Path, data: &str) -> bool {
         use std::io::Write;
 
-        let temp = PathBuf::from(format!("{}.tmp", file.display()));
+        if self.protected.borrow().contains(file) {
+            eprintln!(
+                "[store] refusing to overwrite {}: it could not be read or preserved",
+                file.display()
+            );
+            return false;
+        }
         let result = (|| -> std::io::Result<()> {
             if let Some(parent) = file.parent() {
                 fs::create_dir_all(parent)?;
             }
-            let mut handle = fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&temp)?;
-            handle.write_all(data.as_bytes())?;
-            handle.sync_all()?;
-            drop(handle);
-            fs::rename(&temp, file)?;
-            #[cfg(unix)]
-            if let Some(parent) = file.parent() {
-                fs::File::open(parent)?.sync_all()?;
+            let (temp, mut handle) = create_temp(file)?;
+            let written = (|| -> std::io::Result<()> {
+                handle.write_all(data.as_bytes())?;
+                handle.sync_all()?;
+                drop(handle);
+                fs::rename(&temp, file)?;
+                #[cfg(unix)]
+                if let Some(parent) = file.parent() {
+                    fs::File::open(parent)?.sync_all()?;
+                }
+                Ok(())
+            })();
+            if written.is_err() {
+                let _ = fs::remove_file(&temp);
             }
-            Ok(())
+            written
         })();
         match result {
             Ok(()) => true,
             Err(error) => {
                 eprintln!("[store] could not write {}: {error}", file.display());
-                let _ = fs::remove_file(&temp);
                 false
             }
         }
     }
+}
+
+struct RebuiltFiles {
+    sessions: Vec<SessionEntry>,
+    active_id: Option<String>,
+    complete: bool,
+    problem: Option<String>,
+}
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A unique sibling temp path for `file`, built without converting a non-UTF-8
+/// path to text. `create_new` means another process or stale file cannot make
+/// us follow or truncate the wrong file.
+fn temp_path(file: &Path) -> PathBuf {
+    let mut name: OsString = file.as_os_str().to_os_string();
+    name.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    PathBuf::from(name)
+}
+
+fn create_temp(file: &Path) -> std::io::Result<(PathBuf, fs::File)> {
+    for _ in 0..100 {
+        let temp = temp_path(file);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+        {
+            Ok(handle) => return Ok((temp, handle)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        ErrorKind::AlreadyExists,
+        "could not create a unique temporary file",
+    ))
 }
 
 /// `XDG_DATA_HOME` when absolute, otherwise the platform's user-data directory.
@@ -650,8 +800,9 @@ fn solve_from(value: &Value) -> Option<Solve> {
     })
 }
 
-/// A session entry as it may legally appear in the index.
-fn entry_from(value: &Value) -> Option<SessionEntry> {
+/// A session entry as it may legally appear in the index, plus whether a
+/// malformed optional field had to be dropped.
+fn entry_from(value: &Value) -> Option<(SessionEntry, bool)> {
     let object = value.as_object()?;
     let id = object.get("id")?.as_str()?.to_string();
     if !valid_id(&id) {
@@ -661,18 +812,22 @@ fn entry_from(value: &Value) -> Option<SessionEntry> {
     if name.is_empty() || name.chars().count() > MAX_NAME_LENGTH {
         return None;
     }
-    // Optional, and shape-checked at load: the index is hand-editable, and a
-    // non-string here must not reach the dropdowns.
-    let scramble_type = object
-        .get("scrambleType")
+    // Optional, and shape-checked at load: the index is hand-editable, and an
+    // unknown or non-string type must not reach the dropdowns.
+    let raw_type = object.get("scrambleType");
+    let valid_type = raw_type
         .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    Some(SessionEntry {
-        id,
-        name,
-        scramble_type,
-    })
+        .filter(|value| is_scramble_type(value));
+    let scramble_type = valid_type.map(str::to_string);
+    let sanitised = raw_type.is_some() && valid_type.is_none();
+    Some((
+        SessionEntry {
+            id,
+            name,
+            scramble_type,
+        },
+        sanitised,
+    ))
 }
 
 /// 'meet-weekly' → 'Meet weekly' — what a recovered session is called.
@@ -685,20 +840,65 @@ fn human_name(id: &str) -> String {
     }
 }
 
-fn quarantine(file: &Path, why: &str) -> String {
+fn backup_path(file: &Path, tag: &str) -> PathBuf {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis());
-    let backup = PathBuf::from(format!("{}.corrupt-{millis}", file.display()));
+    let mut candidate = file.as_os_str().to_os_string();
+    candidate.push(format!(".{tag}-{millis}"));
+    let mut candidate = PathBuf::from(candidate);
+    let mut suffix = 2u64;
+    while candidate.exists() {
+        let mut next = file.as_os_str().to_os_string();
+        next.push(format!(".{tag}-{millis}-{suffix}"));
+        candidate = PathBuf::from(next);
+        suffix += 1;
+    }
+    candidate
+}
+
+/// Move a damaged file aside; returns the notice and whether the original is
+/// no longer in the way.
+fn quarantine(file: &Path, why: &str) -> (String, bool) {
+    let backup = backup_path(file, "corrupt");
     match fs::rename(file, &backup) {
-        Ok(()) => format!(
-            "{} was {why}; moved to {}",
-            file.display(),
-            backup.display()
+        Ok(()) => (
+            format!(
+                "{} was {why}; moved to {}",
+                file.display(),
+                backup.display()
+            ),
+            true,
         ),
-        Err(error) => format!(
-            "{} was {why} and could not be moved aside: {error}",
-            file.display()
+        Err(error) => (
+            format!(
+                "{} was {why} and could not be moved aside: {error}",
+                file.display()
+            ),
+            false,
+        ),
+    }
+}
+
+/// Copy a damaged file to a sidecar without moving it, so the readable part
+/// can keep being used while the original bytes survive the next save.
+fn preserve_copy(file: &Path, why: &str) -> (String, bool) {
+    let backup = backup_path(file, "corrupt");
+    match fs::copy(file, &backup) {
+        Ok(_) => (
+            format!(
+                "{} had {why}; original copied to {}",
+                file.display(),
+                backup.display()
+            ),
+            true,
+        ),
+        Err(error) => (
+            format!(
+                "{} had {why} and could not be backed up: {error}",
+                file.display()
+            ),
+            false,
         ),
     }
 }
@@ -1394,6 +1594,111 @@ mod tests {
                 .expect("notice")
                 .contains("unrecognised format")
         );
+    }
+
+    #[test]
+    fn normalises_duplicate_index_names_and_invalid_scramble_types() {
+        let (_home, store) = store();
+        write_session_file(
+            &store,
+            "_index.json",
+            &json!({
+                "version": 1,
+                "active": "default",
+                "sessions": [
+                    { "id": "default", "name": "Solo" },
+                    { "id": "club", "name": "solo" },
+                    { "id": "weird", "name": "Weird", "scrambleType": "not-a-type" },
+                ],
+            })
+            .to_string(),
+        );
+
+        let index = store.load_index();
+
+        assert_eq!(
+            index.sessions,
+            vec![
+                SessionEntry::new("default", "Solo"),
+                SessionEntry::new("club", "solo (2)"),
+                SessionEntry::new("weird", "Weird"),
+            ]
+        );
+        assert!(index.rebuilt);
+        assert!(
+            index
+                .notice
+                .expect("notice")
+                .contains("normalised session entries")
+        );
+    }
+
+    #[test]
+    fn backs_up_a_partly_unreadable_session_before_later_saves() {
+        let (_home, mut store) = store();
+        let original = json!({
+            "version": 1,
+            "solves": [
+                solve(1),
+                { "id": 2, "timeMs": 2000, "scramble": "x", "scrambleType": "333", "createdAtMs": 1, "penalty": "plus5" },
+            ],
+        })
+        .to_string();
+        write_session_file(&store, "practice.json", &original);
+
+        let loaded = store.load_session("practice");
+        assert_eq!(loaded.solves, vec![solve(1)]);
+        let notice = loaded.notice.expect("notice");
+        assert!(notice.contains("skipped 1 unreadable solve"), "{notice}");
+        assert!(notice.contains("original copied to"), "{notice}");
+        let backup = files_in_sessions_dir(&store)
+            .into_iter()
+            .find(|name| name.starts_with("practice.json.corrupt-"))
+            .expect("backup file");
+        assert_eq!(
+            fs::read_to_string(store.sessions_dir().join(&backup)).expect("backup"),
+            original
+        );
+
+        store.schedule_save("practice", &[solve(1), solve(3)]);
+        store.flush();
+        let ids: Vec<u64> = store
+            .load_session("practice")
+            .solves
+            .iter()
+            .map(|solve| solve.id)
+            .collect();
+        assert_eq!(ids, vec![1, 3]);
+        assert_eq!(
+            fs::read_to_string(store.sessions_dir().join(&backup)).expect("backup"),
+            original
+        );
+    }
+
+    #[test]
+    fn refuses_to_overwrite_a_protected_file() {
+        let (_home, mut store) = store();
+        let file = store.session_file_path("default").expect("path");
+        store.protect(&file);
+        store.schedule_save("default", &[solve(1)]);
+        store.flush();
+
+        assert!(store.has_pending());
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn does_not_rebuild_when_the_sessions_directory_cannot_be_listed() {
+        let (_home, store) = store();
+        fs::create_dir_all(store.app_dir()).expect("app dir");
+        fs::write(store.sessions_dir(), "not a directory").expect("block");
+
+        let index = store.load_index();
+
+        assert!(index.sessions.is_empty());
+        assert!(!index.rebuilt);
+        assert!(index.notice.is_some());
+        assert!(store.sessions_dir().is_file());
     }
 
     #[test]
