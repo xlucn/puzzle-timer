@@ -12,7 +12,7 @@ help of AI agents. See the [AI disclosure](#ai-disclosure) section for details.
 Since 0.4.0 the app is in Rust. There is a legacy Typescript version on the
 `legacy` branch and a Vala version only for purpose of comparison.
 
-![Puzzle Timer's main window](docs/main-window.png)
+![Puzzle Timer's main window](docs/desktop-main-window.png)
 
 ## AI disclosure
 
@@ -101,6 +101,30 @@ meson install -C build
 A Flatpak can be built and installed locally from the manifest in
 [`packaging/flatpak/`](./packaging/flatpak/); the steps are in
 [BUILD.md](./BUILD.md#flatpak). It is not on Flathub yet.
+
+## Screenshots
+
+### Desktop
+
+| | |
+| :---: | :---: |
+| ![Main window](docs/desktop-main-window.png)<br>Main window | ![Scramble type chooser](docs/desktop-type-chooser.png)<br>Scramble type chooser |
+| ![Inspecting](docs/desktop-inspecting.png)<br>Inspecting | ![Running](docs/desktop-running.png)<br>Running |
+| ![Statistics](docs/desktop-statistics.png)<br>Statistics | ![Solve editor](docs/desktop-solve-editor.png)<br>Solve editor |
+| ![Preferences](docs/desktop-preferences.png)<br>Preferences | ![Session manager](docs/desktop-session-manager.png)<br>Session manager |
+
+### Phone (portrait)
+
+| | | |
+| :---: | :---: | :---: |
+| ![Main window](docs/phone-main-window.png)<br>Main window | ![Side panel](docs/phone-side-panel.png)<br>Side panel | ![Scramble type chooser](docs/phone-type-chooser.png)<br>Scramble type chooser |
+| ![Statistics](docs/phone-statistics.png)<br>Statistics | ![Solve editor](docs/phone-solve-editor.png)<br>Solve editor | ![Preferences](docs/phone-preferences.png)<br>Preferences |
+
+### Phone (landscape)
+
+| | |
+| :---: | :---: |
+| ![Main window](docs/phone-horizontal-main-window.png)<br>Main window | ![Scramble type chooser](docs/phone-horizontal-type-chooser.png)<br>Scramble type chooser |
 
 ## Credits
 

@@ -1627,7 +1627,7 @@ visible: Flatseal showed the app with an unknown author and version, since
 Flatpak takes those from `$datadir/metainfo`. `data/io.github.xlucn.PuzzleTimer.metainfo.xml`
 now carries the id, summary, description, developer (both the `<developer>`
 element and the deprecated `<developer_name>` some readers still use), licence,
-URLs, OARS rating, a screenshot pointing at `docs/main-window.png` on `main`,
+URLs, OARS rating, a screenshot pointing at `docs/desktop-main-window.png` on `main`,
 and `0.4.0` as the newest release; `appstreamcli validate` passes and
 libflatpak reports `Puzzle Timer` / `0.4.0` / `GPL-3.0-or-later` from the
 installed app. Flathub will want that screenshot hosted somewhere stable
