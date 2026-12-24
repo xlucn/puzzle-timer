@@ -15,6 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use crate::core::stackmat::{SAMPLE_RATE, StackmatDecoder, StackmatPacket};
 
@@ -35,19 +36,67 @@ pub enum StackmatEvent {
     Error(String),
 }
 
+/// How long `pactl list sources` may take before we assume the audio server
+/// is wedged and show no devices instead of leaving a listing thread stuck.
+const PACTL_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// List the non-monitor audio capture sources, or an empty list when the
 /// system has no queryable PulseAudio/PipeWire server.
 pub fn input_sources() -> Vec<InputSource> {
-    let output = match Command::new("pactl")
-        .args(["list", "sources"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-    {
-        Ok(output) if output.status.success() => output,
-        _ => return Vec::new(),
+    let Some((status, stdout)) = command_with_timeout("pactl", &["list", "sources"], PACTL_TIMEOUT)
+    else {
+        return Vec::new();
     };
-    parse_pactl_sources(&String::from_utf8_lossy(&output.stdout))
+    if !status.success() {
+        return Vec::new();
+    }
+    parse_pactl_sources(&String::from_utf8_lossy(&stdout))
+}
+
+/// Run a short-lived query command, draining its stdout while it runs, and
+/// kill it if it misses the deadline. `None` covers spawn errors, timeouts
+/// and read errors alike: the caller only needs to know no answer arrived.
+fn command_with_timeout(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Option<(std::process::ExitStatus, Vec<u8>)> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        let _ = stdout.read_to_end(&mut buffer);
+        buffer
+    });
+
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let stdout = reader.join().unwrap_or_default();
+                return Some((status, stdout));
+            }
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return None;
+            }
+        }
+    }
 }
 
 fn parse_pactl_sources(text: &str) -> Vec<InputSource> {
@@ -162,7 +211,7 @@ fn spawn_recorder(device: &str) -> Result<(Child, &'static str), String> {
         };
         // A recorder present in the runtime can still exit before opening the
         // stream; give it a moment so the next backend gets a turn.
-        std::thread::sleep(std::time::Duration::from_millis(80));
+        std::thread::sleep(Duration::from_millis(80));
         match child.try_wait() {
             Ok(Some(status)) => {
                 failures.push(format!("{program}: exited with {status}"));
@@ -377,5 +426,15 @@ Source #6607
         assert_eq!(commands[0].0, "parec");
         assert_eq!(commands[1].0, "parecord");
         assert_eq!(commands[2].0, "pw-record");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wedged_query_is_killed_at_the_deadline() {
+        let started = Instant::now();
+        assert!(
+            command_with_timeout("sh", &["-c", "sleep 30"], Duration::from_millis(100)).is_none()
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }
