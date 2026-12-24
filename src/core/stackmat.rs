@@ -132,7 +132,7 @@ impl StackmatDecoder {
             processed: 0,
             level: false,
             low_run: 0,
-            packet_gap: ((f64::from(rate) / f64::from(BIT_RATE)) * PACKET_GAP_BITS) as u64,
+            packet_gap: (((f64::from(rate) / f64::from(BIT_RATE)) * PACKET_GAP_BITS) as u64).max(1),
             receive: None,
             bytes: VecDeque::new(),
         }
@@ -142,11 +142,18 @@ impl StackmatDecoder {
     /// returned in order. A short remainder stays buffered for the next call.
     pub fn push(&mut self, samples: &[i16]) -> Vec<StackmatPacket> {
         let mut packets = Vec::new();
-        self.pending.extend_from_slice(samples);
-        while self.pending.len() >= self.block {
-            let block: Vec<i16> = self.pending.drain(..self.block).collect();
-            self.process_block(&block, &mut packets);
+        let mut pending = std::mem::take(&mut self.pending);
+        pending.extend_from_slice(samples);
+        let mut consumed = 0;
+        while pending.len() - consumed >= self.block {
+            let end = consumed + self.block;
+            self.process_block(&pending[consumed..end], &mut packets);
+            consumed = end;
         }
+        if consumed > 0 {
+            pending.drain(..consumed);
+        }
+        self.pending = pending;
         packets
     }
 
