@@ -10,6 +10,7 @@ use gtk4::prelude::*;
 
 use crate::core::charts::{Histogram, Trend};
 use crate::core::i18n::{MessageKey, t0};
+use crate::core::stats::StatKind;
 use crate::core::time::format_time;
 
 const CHART_HEIGHT: i32 = 170;
@@ -275,16 +276,17 @@ pub fn trend_chart(trend: &Trend) -> gtk::Widget {
         ["1".to_string(), String::new(), trend.count.to_string()]
     };
 
-    let series: Vec<(crate::core::stats::StatKind, Vec<(f64, f64)>)> = trend
+    type ChartSegments = Vec<Vec<(f64, f64)>>;
+    let series: Vec<(StatKind, ChartSegments)> = trend
         .series
         .iter()
         .map(|series| {
             (
                 series.kind,
                 series
-                    .points
+                    .segments
                     .iter()
-                    .map(|point| (point.x, point.y))
+                    .map(|segment| segment.iter().map(|point| (point.x, point.y)).collect())
                     .collect(),
             )
         })
@@ -296,14 +298,13 @@ pub fn trend_chart(trend: &Trend) -> gtk::Widget {
         ticks,
         x_labels,
         move |cr, plot| {
-            use crate::core::stats::StatKind;
             let width = plot.right - plot.left;
             let height = plot.bottom - plot.top;
             let x_at = |x: f64| plot.left + x * width;
             let y_at = |y: f64| plot.top + (1.0 - y) * height;
 
-            for (kind, points) in &series {
-                if points.is_empty() {
+            for (kind, segments) in &series {
+                if segments.is_empty() {
                     continue;
                 }
                 let colour = match kind {
@@ -313,17 +314,19 @@ pub fn trend_chart(trend: &Trend) -> gtk::Widget {
                 };
                 set_source(cr, colour);
                 cr.set_line_width(if *kind == StatKind::Single { 1.5 } else { 2.0 });
-                if points.len() == 1 {
-                    let (x, y) = points[0];
-                    cr.arc(x_at(x), y_at(y), 2.0, 0.0, std::f64::consts::PI * 2.0);
-                    let _ = cr.fill();
-                    continue;
+                for points in segments {
+                    if points.len() == 1 {
+                        let (x, y) = points[0];
+                        cr.arc(x_at(x), y_at(y), 2.0, 0.0, std::f64::consts::PI * 2.0);
+                        let _ = cr.fill();
+                        continue;
+                    }
+                    cr.move_to(x_at(points[0].0), y_at(points[0].1));
+                    for (x, y) in &points[1..] {
+                        cr.line_to(x_at(*x), y_at(*y));
+                    }
+                    let _ = cr.stroke();
                 }
-                cr.move_to(x_at(points[0].0), y_at(points[0].1));
-                for (x, y) in &points[1..] {
-                    cr.line_to(x_at(*x), y_at(*y));
-                }
-                let _ = cr.stroke();
             }
         },
     ));

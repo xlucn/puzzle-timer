@@ -179,7 +179,10 @@ pub struct TrendPoint {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrendSeries {
     pub kind: StatKind,
-    pub points: Vec<TrendPoint>,
+    /// Connected runs of finite points. A DNF (or an incomplete window) ends
+    /// the current run, so the UI draws each run separately and leaves a gap
+    /// instead of bridging across it.
+    pub segments: Vec<Vec<TrendPoint>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -200,6 +203,31 @@ pub struct Trend {
     /// All solves, DNFs included (the x axis counts them).
     pub count: usize,
     pub dnf_count: usize,
+}
+
+/// Split a series into connected runs at every non-finite value (a DNF or an
+/// incomplete window). Empty runs are omitted.
+fn trend_segments(
+    values: impl IntoIterator<Item = f64>,
+    x_at: impl Fn(usize) -> f64,
+    y_at: impl Fn(f64) -> f64,
+) -> Vec<Vec<TrendPoint>> {
+    let mut segments = Vec::new();
+    let mut current = Vec::new();
+    for (index, value) in values.into_iter().enumerate() {
+        if value.is_finite() {
+            current.push(TrendPoint {
+                x: x_at(index),
+                y: y_at(value),
+            });
+        } else if !current.is_empty() {
+            segments.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        segments.push(current);
+    }
+    segments
 }
 
 /// The trend chart's series and value axis. X is solve order: 0 is the
@@ -280,32 +308,16 @@ pub fn trend(times: &[f64]) -> Option<Trend> {
         }
     };
 
-    let mut raw = Vec::new();
-    for (index, &time) in times.iter().enumerate() {
-        if time.is_finite() {
-            raw.push(TrendPoint {
-                x: x_at(index),
-                y: y_at(time),
-            });
-        }
-    }
-
     let mut series = vec![TrendSeries {
         kind: StatKind::Single,
-        points: raw,
+        segments: trend_segments(times.iter().copied(), x_at, y_at),
     }];
     for kind in [StatKind::Ao5, StatKind::Ao12] {
         let values = window_at_each(times, kind);
-        let mut points = Vec::new();
-        for (index, &value) in values.iter().enumerate() {
-            if value.is_finite() {
-                points.push(TrendPoint {
-                    x: x_at(index),
-                    y: y_at(value),
-                });
-            }
-        }
-        series.push(TrendSeries { kind, points });
+        series.push(TrendSeries {
+            kind,
+            segments: trend_segments(values.iter().copied(), x_at, y_at),
+        });
     }
 
     let span_steps = (plot_max_ms - plot_min_ms) / step_ms;
@@ -436,38 +448,85 @@ mod tests {
         );
         assert_eq!(chart.series[0].kind, StatKind::Single);
         assert_eq!(
-            chart.series[0].points,
-            vec![
+            chart.series[0].segments,
+            vec![vec![
                 TrendPoint { x: 0.0, y: 0.0 },
                 TrendPoint { x: 0.2, y: 0.2 },
                 TrendPoint { x: 0.4, y: 0.4 },
                 TrendPoint { x: 0.6, y: 0.6 },
                 TrendPoint { x: 0.8, y: 0.8 },
                 TrendPoint { x: 1.0, y: 1.0 },
-            ]
+            ]]
         );
         assert_eq!(chart.series[1].kind, StatKind::Ao5);
         assert_eq!(
-            chart.series[1].points,
-            vec![TrendPoint { x: 0.8, y: 0.4 }, TrendPoint { x: 1.0, y: 0.6 },]
+            chart.series[1].segments,
+            vec![vec![
+                TrendPoint { x: 0.8, y: 0.4 },
+                TrendPoint { x: 1.0, y: 0.6 }
+            ]]
         );
-        assert!(chart.series[2].points.is_empty());
+        assert!(chart.series[2].segments.is_empty());
     }
 
     #[test]
     fn trend_leaves_dnfs_as_gaps_in_the_single_line() {
         let chart = trend(&[1_000.0, INF, 3_000.0]).expect("finite solves");
         assert_eq!(
-            chart.series[0].points,
-            vec![TrendPoint { x: 0.0, y: 0.0 }, TrendPoint { x: 1.0, y: 1.0 },]
+            chart.series[0].segments,
+            vec![
+                vec![TrendPoint { x: 0.0, y: 0.0 }],
+                vec![TrendPoint { x: 1.0, y: 1.0 }],
+            ]
         );
         assert_eq!(chart.dnf_count, 1);
     }
 
     #[test]
+    fn trend_breaks_the_line_around_a_middle_dnf_and_ignores_edges() {
+        let chart =
+            trend(&[INF, 1_000.0, 2_000.0, INF, 3_000.0, 4_000.0, INF]).expect("finite solves");
+        let segments = &chart.series[0].segments;
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].len(), 2);
+        assert_eq!(segments[1].len(), 2);
+        // X still counts every solve, DNFs included.
+        assert_eq!(segments[0][0].x, 1.0 / 6.0);
+        assert_eq!(segments[0][1].x, 2.0 / 6.0);
+        assert_eq!(segments[1][0].x, 4.0 / 6.0);
+        assert_eq!(segments[1][1].x, 5.0 / 6.0);
+        assert_eq!(chart.dnf_count, 3);
+    }
+
+    #[test]
+    fn trend_breaks_the_average_line_at_a_dnf_window() {
+        // A five-window with only one DNF trims it as the worst solve and stays
+        // finite; the windows containing both DNFs are gaps, and the line
+        // resumes once the older one leaves the window.
+        let times = [
+            10_000.0, 10_000.0, 10_000.0, 10_000.0, 10_000.0, INF, INF, 10_000.0, 10_000.0,
+            10_000.0, 10_000.0, 10_000.0,
+        ];
+        let chart = trend(&times).expect("finite solves");
+        let ao5 = &chart.series[1].segments;
+        assert_eq!(ao5.len(), 2);
+        assert_eq!(
+            ao5[0].iter().map(|point| point.x).collect::<Vec<_>>(),
+            vec![4.0 / 11.0, 5.0 / 11.0]
+        );
+        assert_eq!(
+            ao5[1].iter().map(|point| point.x).collect::<Vec<_>>(),
+            vec![10.0 / 11.0, 11.0 / 11.0]
+        );
+    }
+
+    #[test]
     fn trend_plots_one_solve_in_the_middle_of_the_x_axis() {
         let chart = trend(&[12_340.0]).expect("one finite solve");
-        assert_eq!(chart.series[0].points, vec![TrendPoint { x: 0.5, y: 0.4 }]);
+        assert_eq!(
+            chart.series[0].segments,
+            vec![vec![TrendPoint { x: 0.5, y: 0.4 }]]
+        );
         assert_eq!(chart.plot_min_ms, 12_300.0);
         assert_eq!(chart.plot_max_ms, 12_400.0);
     }
