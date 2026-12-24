@@ -96,8 +96,13 @@ impl Context {
             )
         };
 
-        if value.is_null() {
+        // JSEvaluateScript returns the thrown value and sets `exception` when
+        // the script throws; a thrown value is not a successful result.
+        if !exception.is_null() {
             return Err(format!("[{name}] {}", self.describe(exception)));
+        }
+        if value.is_null() {
+            return Err(format!("[{name}] evaluation returned no value"));
         }
 
         let mut copy_exception: JsValueRef = ptr::null();
@@ -227,5 +232,14 @@ mod tests {
         let payload = engine.scramble("333", 25, "y", false).expect("scramble");
         assert!(!payload.scramble.is_empty());
         assert!(payload.image.is_none());
+    }
+
+    #[test]
+    fn a_thrown_exception_is_reported_as_an_error() {
+        let context = Context::new();
+        let error = context
+            .eval("throw", "throw new Error('boom')")
+            .expect_err("a thrown exception must not look like a result");
+        assert!(error.contains("boom"), "{error}");
     }
 }
