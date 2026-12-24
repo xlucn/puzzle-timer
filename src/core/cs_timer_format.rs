@@ -265,7 +265,10 @@ fn read_solves(rows: Option<&Value>, index: u64, warnings: &mut Vec<String>) -> 
         let raw_date = row.get(3).filter(|value| !value.is_null());
         let date = match raw_date {
             None => 0.0,
-            Some(value) => match value.as_f64().filter(|date| date.is_finite()) {
+            Some(value) => match value
+                .as_f64()
+                .filter(|date| date.is_finite() && (*date * 1000.0).is_finite())
+            {
                 Some(date) => date,
                 None => {
                     skipped += 1;
@@ -593,6 +596,28 @@ mod tests {
         .expect("valid file");
         assert_eq!(parsed.sessions[0].name, "9");
         assert!(parsed.warnings.is_empty());
+    }
+
+    #[test]
+    fn skips_a_date_whose_millisecond_conversion_overflows() {
+        let parsed = parse_cs_timer_data(
+            &json!({
+                "session1": [
+                    [[0, 1_000], "U", "", 1e308],
+                    [[0, 2_000], "D", "", 1_700_000_000],
+                ],
+            })
+            .to_string(),
+        )
+        .expect("valid file");
+        assert_eq!(parsed.sessions[0].solves.len(), 1);
+        assert_eq!(parsed.sessions[0].solves[0].time_ms, 2_000.0);
+        assert!(
+            parsed
+                .warnings
+                .join("\n")
+                .contains("skipped 1 malformed solve")
+        );
     }
 
     #[test]
