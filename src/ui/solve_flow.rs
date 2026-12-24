@@ -9,7 +9,8 @@ impl App {
     }
 
     pub(super) fn delete_solves(&self, solves: Vec<Solve>) {
-        let session = self.state.active_session();
+        let session_id = self.state.active_id();
+        let session = self.state.session(&session_id);
         let removed: Vec<RemovedSolve> = {
             let mut session = session.borrow_mut();
             solves
@@ -33,20 +34,34 @@ impl App {
         let slot = self.slot.clone();
         toast.connect_button_clicked(move |toast| {
             toast.dismiss();
-            with_app(&slot, |app| app.restore_solves(removed.clone()));
+            with_app(&slot, |app| {
+                app.restore_solves(&session_id, removed.clone());
+            });
         });
         self.toast_overlay.add_toast(toast);
     }
 
-    pub(super) fn restore_solves(&self, removed: Vec<RemovedSolve>) {
-        let session = self.state.active_session();
+    /// Restore a deleted batch to the session it came from, even if another
+    /// session became active while the toast was visible. Restoring in reverse
+    /// deletion order replays each recorded position exactly.
+    pub(super) fn restore_solves(&self, session_id: &str, mut removed: Vec<RemovedSolve>) {
+        if self
+            .state
+            .with_library(|library| library.find(session_id).is_none())
+        {
+            return; // the whole session was deleted while the toast was up
+        }
+        let session = self.state.session(session_id);
+        removed.reverse();
         {
             let mut session = session.borrow_mut();
             for removed in removed {
                 session.restore(removed);
             }
         }
-        self.refresh_solves();
+        if self.state.active_id() == session_id {
+            self.refresh_solves();
+        }
     }
 
     pub(super) fn delete_selected(&self) {

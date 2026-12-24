@@ -336,15 +336,14 @@ impl TimesList {
     pub fn selected_solves(&self) -> Vec<Solve> {
         let selected = self.selection.selection();
         let rows = self.rows.borrow();
-        let mut solves: Vec<Solve> = rows
-            .entries
+        // Rows are newest first; walk them backwards for oldest-first order.
+        rows.entries
             .iter()
             .enumerate()
+            .rev()
             .filter(|(position, _)| selected.contains(*position as u32))
             .map(|(_, row)| row.solve.clone())
-            .collect();
-        solves.sort_by_key(|solve| solve.id);
-        solves
+            .collect()
     }
 
     /// Reflect the current selection in the footer toolbar.
