@@ -48,6 +48,7 @@ mod sys {
         fn FreeLibrary(module: *mut c_void) -> i32;
         fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
         fn GetLastError() -> u32;
+        fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
     }
 
     /// The JsRT entry points this host uses. `Copy` so a context can keep its
@@ -80,8 +81,7 @@ mod sys {
 
     impl Library {
         pub fn load() -> Result<Self, String> {
-            let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
-            let path = format!("{root}\\System32\\chakra.dll");
+            let path = format!("{}\\chakra.dll", system_directory()?);
             let module = unsafe { LoadLibraryW(wide(&path).as_ptr()) };
             if module.is_null() {
                 return Err(format!(
@@ -116,6 +116,26 @@ mod sys {
     impl Drop for Library {
         fn drop(&mut self) {
             unsafe { _ = FreeLibrary(self.0) };
+        }
+    }
+
+    /// The real System32 directory from Win32 rather than an environment
+    /// variable, which can be missing or redirected.
+    fn system_directory() -> Result<String, String> {
+        let mut capacity = 260u32;
+        loop {
+            let mut buffer = vec![0u16; capacity as usize];
+            let written = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), capacity) };
+            if written == 0 {
+                return Err(format!(
+                    "could not locate the Windows system directory (error {})",
+                    unsafe { GetLastError() }
+                ));
+            }
+            if written < capacity {
+                return Ok(String::from_utf16_lossy(&buffer[..written as usize]));
+            }
+            capacity = written.saturating_add(1);
         }
     }
 
