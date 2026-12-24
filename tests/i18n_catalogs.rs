@@ -22,6 +22,7 @@ const POT: &str = include_str!("../po/puzzle-timer.pot");
 /// One message of a PO file.
 #[derive(Debug, Default)]
 struct Entry {
+    msgctxt: Option<String>,
     msgid: String,
     msgid_plural: Option<String>,
     msgstr: Vec<String>,
@@ -51,6 +52,7 @@ fn english(key: MessageKey) -> (&'static str, Option<&'static str>) {
 /// Every message of a PO file, header included.
 fn parse_po(text: &str) -> Vec<Entry> {
     let mut messages: Vec<Entry> = Vec::new();
+    let mut pending_context: Option<String> = None;
     let mut field = Field::Msgid;
     for raw in text.lines() {
         let line = raw.trim();
@@ -73,8 +75,12 @@ fn parse_po(text: &str) -> Vec<Entry> {
         } else if let Some(rest) = line.strip_prefix("msgstr ") {
             messages.last_mut().expect("msgstr before msgid").msgstr = vec![unquote(rest)];
             field = Field::Str(0);
+        } else if let Some(rest) = line.strip_prefix("msgctxt ") {
+            pending_context = Some(unquote(rest));
+            field = Field::Context;
         } else if let Some(rest) = line.strip_prefix("msgid ") {
             messages.push(Entry {
+                msgctxt: pending_context.take(),
                 msgid: unquote(rest),
                 started: true,
                 ..Entry::default()
@@ -82,15 +88,28 @@ fn parse_po(text: &str) -> Vec<Entry> {
             field = Field::Msgid;
         } else if line.starts_with('"') {
             let more = unquote(line);
-            let entry = messages.last_mut().expect("continuation before msgid");
             match field {
-                Field::Msgid => entry.msgid.push_str(&more),
-                Field::Plural => entry
+                Field::Context => pending_context
+                    .as_mut()
+                    .expect("context continuation without msgctxt")
+                    .push_str(&more),
+                Field::Msgid => messages
+                    .last_mut()
+                    .expect("continuation before msgid")
+                    .msgid
+                    .push_str(&more),
+                Field::Plural => messages
+                    .last_mut()
+                    .expect("continuation before msgid")
                     .msgid_plural
                     .as_mut()
                     .expect("plural continuation without msgid_plural")
                     .push_str(&more),
-                Field::Str(index) => entry.msgstr[index].push_str(&more),
+                Field::Str(index) => messages
+                    .last_mut()
+                    .expect("continuation before msgid")
+                    .msgstr[index]
+                    .push_str(&more),
             }
         } else {
             panic!("unexpected line in a PO file: {line}");
@@ -100,6 +119,7 @@ fn parse_po(text: &str) -> Vec<Entry> {
 }
 
 enum Field {
+    Context,
     Msgid,
     Plural,
     Str(usize),
@@ -120,11 +140,47 @@ fn unquote(text: &str) -> String {
             continue;
         }
         match characters.next().expect("trailing backslash") {
+            'a' => out.push('\u{7}'),
+            'b' => out.push('\u{8}'),
+            'f' => out.push('\u{c}'),
             'n' => out.push('\n'),
-            't' => out.push('\t'),
             'r' => out.push('\r'),
+            't' => out.push('\t'),
+            'v' => out.push('\u{b}'),
             '"' => out.push('"'),
             '\\' => out.push('\\'),
+            // PO strings use C-style octal and hex escapes for arbitrary bytes.
+            digit @ '0'..='7' => {
+                let mut value = digit.to_digit(8).expect("octal digit");
+                for _ in 0..2 {
+                    let Some(next) = characters.clone().next() else {
+                        break;
+                    };
+                    let Some(digit) = next.to_digit(8) else {
+                        break;
+                    };
+                    characters.next();
+                    value = value * 8 + digit;
+                }
+                out.push(char::from_u32(value).expect("an octal escape is a character"));
+            }
+            'x' => {
+                let mut value = 0u32;
+                let mut digits = 0;
+                while digits < 2 {
+                    let Some(next) = characters.clone().next() else {
+                        break;
+                    };
+                    let Some(digit) = next.to_digit(16) else {
+                        break;
+                    };
+                    characters.next();
+                    value = value * 16 + digit;
+                    digits += 1;
+                }
+                assert!(digits > 0, "\\x needs at least one hex digit");
+                out.push(char::from_u32(value).expect("a hex escape is a character"));
+            }
             other => panic!("unsupported escape \\{other}"),
         }
     }
@@ -252,6 +308,18 @@ fn catalogue_groups_and_sections_are_translated() {
     for section in scramble_sections() {
         assert!(translated(section.name), "section {:?}", section.name);
     }
+}
+
+#[test]
+fn the_parser_accepts_contexts_and_c_escapes() {
+    let entries = parse_po(
+        "msgctxt \"ctx\"\n         msgid \"line\\n\"\n         \"tab\\t\"\n         msgstr \"answer\"\n",
+    );
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].msgctxt.as_deref(), Some("ctx"));
+    assert_eq!(entries[0].msgid, "line\ntab\t");
+    assert_eq!(entries[0].translation(), "answer");
+    assert_eq!(unquote("\"\\101\\x42\""), "AB");
 }
 
 #[test]
