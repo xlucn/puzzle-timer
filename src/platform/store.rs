@@ -754,7 +754,10 @@ fn data_home() -> PathBuf {
     if let Some(home) = std::env::var_os("HOME") {
         return PathBuf::from(home).join(".local").join("share");
     }
-    PathBuf::from(".")
+    // With HOME unset, GLib resolves the passwd/home directory (or the
+    // platform equivalent) instead of letting the app write data relative to
+    // whatever working directory it was started from.
+    glib::user_data_dir()
 }
 
 /// One solve as it may legally appear in a session file.
