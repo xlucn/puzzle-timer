@@ -15,12 +15,6 @@ cargo_options = [
   '--target-dir', meson.project_build_root() / 'target',
 ]
 
-# JavaScriptCoreGTK is not packaged for macOS, so the macOS build uses the
-# V8 engine instead of the default JSC one.
-if host_machine.system() == 'darwin'
-  cargo_options += ['--features', 'v8-engine']
-endif
-
 # Cargo has no `debugoptimized`, and its debug profile is what a plain
 # `meson setup` should produce.
 rust_dir = 'debug'

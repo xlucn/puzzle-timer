@@ -15,7 +15,10 @@ type JsGlobalContextRef = *const c_void;
 type JsStringRef = *const c_void;
 type JsValueRef = *const c_void;
 
-#[link(name = "javascriptcoregtk-6.0")]
+// Linux/Flatpak link JavaScriptCoreGTK; macOS ships the same C API in
+// JavaScriptCore.framework.
+#[cfg_attr(target_os = "macos", link(name = "JavaScriptCore", kind = "framework"))]
+#[cfg_attr(not(target_os = "macos"), link(name = "javascriptcoregtk-6.0"))]
 unsafe extern "C" {
     fn JSGlobalContextCreate(global_object_class: *const c_void) -> JsGlobalContextRef;
     fn JSGlobalContextRelease(ctx: JsGlobalContextRef);

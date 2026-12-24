@@ -6,9 +6,9 @@
 # The Linux architectures build natively. The glibc tarball builds on Ubuntu
 # 26.04, the musl tarball inside Alpine 3.24 on the arm64 runner, and the
 # Flatpak builds inside org.gnome.Platform//51. The macOS job uses Homebrew
-# GTK 4 and libadwaita and builds on arm64. The Windows job uses MSVC GTK
-# and libadwaita. macOS and Windows use V8, because JavaScriptCoreGTK is not
-# packaged for them. No Linux architecture is cross-compiled.
+# GTK 4 and libadwaita and the system JavaScriptCore framework on arm64. The
+# Windows job uses MSVC GTK and libadwaita and V8, because JavaScriptCoreGTK
+# is not packaged for Windows. No Linux architecture is cross-compiled.
 #
 # The version lives in Cargo.toml only (AGENTS.md invariant 8), and every push
 # to `main` builds the same unreleased version, so the artifact names carry the
@@ -204,10 +204,9 @@ jobs:
           arch: ${{ matrix.arch }}
           cache-key: flatpak-${{ matrix.arch }}-${{ github.sha }}
 
-  # macOS arm64 uses the Homebrew GTK 4/libadwaita runtime and the V8 engine,
-  # since JavaScriptCoreGTK is not packaged for macOS. The tarball is the
-  # Meson install tree under /usr/local and expects the same Homebrew runtime
-  # on the target Mac.
+  # macOS arm64 uses the Homebrew GTK 4/libadwaita runtime and the system
+  # JavaScriptCore framework. The tarball is the Meson install tree under
+  # /usr/local and expects the same Homebrew runtime on the target Mac.
   macos:
     needs: version
     runs-on: macos-15
@@ -233,8 +232,8 @@ jobs:
 
       - name: Test and sweep every scramble type
         run: |
-          cargo test --locked --features v8-engine
-          sweep=$(cargo run --locked --release --features v8-engine --bin scramble_sweep)
+          cargo test --locked
+          sweep=$(cargo run --locked --release --bin scramble_sweep)
           echo "$sweep"
           if [[ "$sweep" != *"OK=206 empty=0 images=177 failures=0 total=206"* ]]; then
             echo "The V8 engine did not pass the 206-type scramble sweep" >&2
@@ -514,7 +513,7 @@ jobs:
             echo "- \`puzzle-timer$suffix-linux-x86_64.tar.gz\` and \`puzzle-timer$suffix-linux-aarch64.tar.gz\` — the files they install into \`/usr\`"
             echo "- \`puzzle-timer$suffix-linux-aarch64-musl.tar.gz\` — the same files built on Alpine Linux (musl) for aarch64"
             echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
-            echo "- \`puzzle-timer$suffix-macos-arm64.tar.gz\` — the macOS arm64 install tree under \`/usr/local\`, built with V8; requires Homebrew GTK 4 and libadwaita"
+            echo "- \`puzzle-timer$suffix-macos-arm64.tar.gz\` — the macOS arm64 install tree under \`/usr/local\`; requires Homebrew GTK 4 and libadwaita"
             echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; double-click \`Puzzle Timer.exe\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
             echo
