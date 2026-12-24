@@ -59,27 +59,31 @@ pub fn prompt_name(
     // Show why a name is unusable while it is typed — the library's own rule,
     // so the dialog cannot enable a value the library would refuse.
     let body = body.to_string();
-    let sync = {
-        let dialog = dialog.clone();
-        let entry = entry.clone();
-        move || match validate(entry.text().as_str()) {
-            None => {
-                dialog.set_response_enabled("accept", true);
-                dialog.set_body(&body);
+    let sync: Rc<dyn Fn(&gtk::Entry)> = {
+        let dialog = dialog.downgrade();
+        Rc::new(move |entry| {
+            let Some(dialog) = dialog.upgrade() else {
+                return;
+            };
+            match validate(entry.text().as_str()) {
+                None => {
+                    dialog.set_response_enabled("accept", true);
+                    dialog.set_body(&body);
+                }
+                Some(reason) => {
+                    dialog.set_response_enabled("accept", false);
+                    dialog.set_body(&name_error_message(reason));
+                }
             }
-            Some(reason) => {
-                dialog.set_response_enabled("accept", false);
-                dialog.set_body(&name_error_message(reason));
-            }
-        }
+        })
     };
     {
-        let sync = sync.clone();
-        entry.connect_changed(move |_| sync());
+        let sync = Rc::clone(&sync);
+        entry.connect_changed(move |entry| sync(entry));
     }
     // The starting value needs the same pass: a new session opens empty, and
     // accepting that would ask the library for a name it refuses.
-    sync();
+    sync(&entry);
 
     let on_accept: Rc<dyn Fn(String)> = Rc::new(on_accept);
     {
@@ -97,12 +101,14 @@ pub fn prompt_name(
     // land on the button instead of in the entry. Take it back after GTK's
     // own focus pass, with the current name selected so typing replaces it.
     let claim = {
-        let entry = entry.clone();
+        let entry = entry.downgrade();
         let initial = !initial.is_empty();
         move || {
-            entry.grab_focus();
-            if initial {
-                entry.select_region(0, -1);
+            if let Some(entry) = entry.upgrade() {
+                entry.grab_focus();
+                if initial {
+                    entry.select_region(0, -1);
+                }
             }
         }
     };
