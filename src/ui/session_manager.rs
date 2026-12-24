@@ -208,22 +208,28 @@ fn fill(
 
         {
             let target = gtk::DropTarget::new(String::static_type(), gtk::gdk::DragAction::MOVE);
-            let row_ = row.clone();
+            let row_ = row.downgrade();
             target.connect_enter(move |_, _, _| {
-                row_.add_css_class(DROP_TARGET_CLASS);
+                if let Some(row_) = row_.upgrade() {
+                    row_.add_css_class(DROP_TARGET_CLASS);
+                }
                 gtk::gdk::DragAction::MOVE
             });
-            let row_ = row.clone();
+            let row_ = row.downgrade();
             target.connect_leave(move |_| {
-                row_.remove_css_class(DROP_TARGET_CLASS);
+                if let Some(row_) = row_.upgrade() {
+                    row_.remove_css_class(DROP_TARGET_CLASS);
+                }
             });
             let id = entry.id.clone();
             let slot = slot.clone();
             let render = std::rc::Weak::clone(render);
-            let row_ = row.clone();
-            let height_row = row.clone();
+            let row_ = row.downgrade();
+            let height_row = row.downgrade();
             target.connect_drop(move |_, value, _, y| {
-                row_.remove_css_class(DROP_TARGET_CLASS);
+                if let Some(row_) = row_.upgrade() {
+                    row_.remove_css_class(DROP_TARGET_CLASS);
+                }
                 let Ok(dragged) = value.get::<String>() else {
                     return false;
                 };
@@ -239,7 +245,9 @@ fn fill(
                 };
                 // Dropping on the top half inserts before the row, the bottom
                 // half after it; the source index is one clamp away.
-                let after = y >= f64::from(height_row.height()) / 2.0;
+                let after = height_row
+                    .upgrade()
+                    .is_some_and(|row| y >= f64::from(row.height()) / 2.0);
                 let mut to = index as isize + if after { 1 } else { 0 };
                 if (from as isize) < to {
                     to -= 1;
