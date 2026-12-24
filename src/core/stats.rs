@@ -3,7 +3,7 @@
 //! Pure Rust: no GTK, no IO, no clock. The rules are ported from csTimer's
 //! GPL `timestat.js` (TimeStat) — the *math*, not the DOM: DNF as ∞ so it
 //! sorts last and poisons an average only when it survives trimming (WCA
-//! 9f8–9f9), trim [1,1] for every aoN, no trim for mo3 (any DNF → DNF, WCA
+//! 9f8–9f9), trim `[1,1]` for every aoN, no trim for mo3 (any DNF → DNF, WCA
 //! 9f10), session mean over non-DNF solves only. What csTimer does with a
 //! red-black tree over a sorted list, this module does with an incrementally
 //! maintained sorted window: adding and removing a solve are binary-search +
@@ -77,7 +77,7 @@ impl StatKind {
 pub struct WindowSpec {
     /// Solves in the window.
     pub size: usize,
-    /// Best and worst dropped from each end (WCA 9f8: [1,1] for every aoN).
+    /// Best and worst dropped from each end (WCA 9f8: `[1,1]` for every aoN).
     pub trim_l: usize,
     pub trim_r: usize,
 }
@@ -232,8 +232,9 @@ impl SortedWindow {
 
     fn remove(&mut self, value: f64) {
         let index = lower_bound(&self.values, value);
-        if index >= self.values.len() {
-            return; // callers remove what they added
+        if self.values.get(index).copied() != Some(value) {
+            debug_assert!(false, "SortedWindow::remove called with an absent value");
+            return;
         }
         self.values.remove(index);
         if value.is_finite() {
@@ -316,10 +317,10 @@ pub struct BestWindow {
 
 /// A single's first solve is "the best so far" even when it is a DNF, which
 /// is why the `end_index` guard is there rather than a plain comparison.
-pub fn best_window(times: &[f64], kind: StatKind) -> Option<BestWindow> {
+fn best_from_values(values: &[f64]) -> Option<BestWindow> {
     let mut best = f64::INFINITY;
     let mut end_index: Option<usize> = None;
-    for (index, value) in window_at_each(times, kind).into_iter().enumerate() {
+    for (index, &value) in values.iter().enumerate() {
         if value.is_nan() {
             continue;
         }
@@ -332,6 +333,10 @@ pub fn best_window(times: &[f64], kind: StatKind) -> Option<BestWindow> {
         value: best,
         end_index,
     })
+}
+
+pub fn best_window(times: &[f64], kind: StatKind) -> Option<BestWindow> {
+    best_from_values(&window_at_each(times, kind))
 }
 
 /// Best single (finite) time, or `None` when there is no finite solve.
@@ -468,12 +473,17 @@ fn ceil10(value: f64) -> f64 {
 }
 
 pub fn pb_target(times: &[f64], kind: StatKind) -> PbTarget {
+    let best = best_window(times, kind);
+    pb_target_from_best(times, kind, best)
+}
+
+fn pb_target_from_best(times: &[f64], kind: StatKind, best: Option<BestWindow>) -> PbTarget {
     let WindowSpec {
         size,
         trim_l,
         trim_r,
     } = window_spec(kind);
-    let Some(best) = best_window(times, kind) else {
+    let Some(best) = best else {
         return PbTarget::None;
     };
 
@@ -590,9 +600,10 @@ pub fn session_stats(solves: &[Solve]) -> SessionStats {
     let mut target = [PbTarget::None; STAT_COUNT];
     for kind in STAT_KINDS {
         let index = kind.index();
-        current[index] = current_window(&times, kind);
-        best[index] = best_window(&times, kind);
-        target[index] = pb_target(&times, kind);
+        let values = window_at_each(&times, kind);
+        current[index] = values.last().copied().unwrap_or(f64::NAN);
+        best[index] = best_from_values(&values);
+        target[index] = pb_target_from_best(&times, kind, best[index]);
     }
     let mut total_ms = 0.0;
     for solve in solves {

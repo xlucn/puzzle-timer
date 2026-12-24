@@ -40,9 +40,16 @@ pub struct PbRecord {
 /// solve.
 pub fn pb_history(solves: &[Solve], kind: StatKind) -> Vec<PbRecord> {
     let values = window_at_each(&effective_times(solves), kind);
+    pb_history_from_values(solves, &values)
+}
+
+/// [`pb_history`] with the per-solve window values already computed. The
+/// Statistics dialog uses this to avoid rebuilding the same windows once per
+/// statistic kind.
+pub fn pb_history_from_values(solves: &[Solve], values: &[f64]) -> Vec<PbRecord> {
     let mut records: Vec<PbRecord> = Vec::new();
 
-    for (index, &value) in values.iter().enumerate() {
+    for (index, &value) in values.iter().enumerate().take(solves.len()) {
         // NaN is an incomplete window; ∞ is a DNF — neither can set a record.
         if value.is_nan() || !value.is_finite() {
             continue;
