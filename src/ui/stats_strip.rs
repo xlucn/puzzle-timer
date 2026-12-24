@@ -12,7 +12,7 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 
 use crate::core::session::Solve;
-use crate::core::stats::{StatKind, current_window, effective_times};
+use crate::core::stats::{StatKind, current_window_from_solves};
 use crate::core::time::format_average;
 
 pub struct StatsStrip {
@@ -66,8 +66,10 @@ impl StatsStrip {
 
     /// Recompute both cells from the session's solves.
     pub fn refresh(&self, solves: &[Solve]) {
-        let times = effective_times(solves);
-        paint(&self.ao5, current_window(&times, StatKind::Ao5));
-        paint(&self.ao12, current_window(&times, StatKind::Ao12));
+        paint(&self.ao5, current_window_from_solves(solves, StatKind::Ao5));
+        paint(
+            &self.ao12,
+            current_window_from_solves(solves, StatKind::Ao12),
+        );
     }
 }

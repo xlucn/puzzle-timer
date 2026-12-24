@@ -179,6 +179,29 @@ pub fn current_window(times: &[f64], kind: StatKind) -> f64 {
     mean_window(&times[times.len() - size..], trim_l, trim_r)
 }
 
+/// [`current_window`] straight from a session slice, without materialising
+/// every solve's effective time just to read the last few.
+pub fn current_window_from_solves(solves: &[Solve], kind: StatKind) -> f64 {
+    let WindowSpec {
+        size,
+        trim_l,
+        trim_r,
+    } = window_spec(kind);
+    if kind == StatKind::Single {
+        return solves
+            .last()
+            .map_or(f64::NAN, |solve| effective_ms(solve.time_ms, solve.penalty));
+    }
+    if solves.len() < size {
+        return f64::NAN;
+    }
+    let values: Vec<f64> = solves[solves.len() - size..]
+        .iter()
+        .map(|solve| effective_ms(solve.time_ms, solve.penalty))
+        .collect();
+    mean_window(&values, trim_l, trim_r)
+}
+
 /// Index of the first element ≥ `value` (Infinity sorts last).
 fn lower_bound(values: &[f64], value: f64) -> usize {
     let mut low = 0;
@@ -721,6 +744,36 @@ mod tests {
             11_000.0
         );
         assert!(current_window(&[], StatKind::Single).is_nan());
+    }
+
+    #[test]
+    fn current_window_from_solves_agrees_with_the_times_version() {
+        let solves: Vec<Solve> = (0..18)
+            .map(|index| Solve {
+                id: index + 1,
+                time_ms: 9_000.0 + index as f64 * 700.0,
+                scramble: String::new(),
+                scramble_type: "333".into(),
+                created_at_ms: 0.0,
+                penalty: if index == 12 {
+                    Some(Penalty::Plus2)
+                } else if index == 5 {
+                    Some(Penalty::Dnf)
+                } else {
+                    None
+                },
+                comment: None,
+            })
+            .collect();
+        let times = effective_times(&solves);
+        for kind in STAT_KINDS {
+            let actual = current_window_from_solves(&solves, kind);
+            let expected = current_window(&times, kind);
+            assert!(
+                actual == expected || (actual.is_nan() && expected.is_nan()),
+                "{kind:?}: {actual} vs {expected}"
+            );
+        }
     }
 
     #[test]
