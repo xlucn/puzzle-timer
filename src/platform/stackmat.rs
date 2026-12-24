@@ -61,14 +61,25 @@ fn command_with_timeout(
     args: &[&str],
     timeout: Duration,
 ) -> Option<(std::process::ExitStatus, Vec<u8>)> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?;
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        // Put the query in its own process group so a timeout also kills any
+        // helper process still holding stdout open after the shell dies.
+        command.process_group(0);
+    }
+    let mut child = command.spawn().ok()?;
+    let Some(mut stdout) = child.stdout.take() else {
+        kill_process_group(&mut child);
+        let _ = child.wait();
+        return None;
+    };
     let reader = std::thread::spawn(move || {
         let mut buffer = Vec::new();
         let _ = stdout.read_to_end(&mut buffer);
@@ -83,20 +94,37 @@ fn command_with_timeout(
                 return Some((status, stdout));
             }
             Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
+                kill_process_group(&mut child);
                 let _ = child.wait();
                 let _ = reader.join();
                 return None;
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             Err(_) => {
-                let _ = child.kill();
+                kill_process_group(&mut child);
                 let _ = child.wait();
                 let _ = reader.join();
                 return None;
             }
         }
     }
+}
+
+fn kill_process_group(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let pid = child.id() as libc::pid_t;
+        if pid > 0 {
+            // SAFETY: the child was started in its own process group, so the
+            // negative pid targets the shell and any descendants it spawned.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
+    }
+    // Also kill the direct child in case it moved out of the group or the
+    // platform has no process groups.
+    let _ = child.kill();
 }
 
 fn parse_pactl_sources(text: &str) -> Vec<InputSource> {
@@ -433,7 +461,8 @@ Source #6607
     fn a_wedged_query_is_killed_at_the_deadline() {
         let started = Instant::now();
         assert!(
-            command_with_timeout("sh", &["-c", "sleep 30"], Duration::from_millis(100)).is_none()
+            command_with_timeout("sh", &["-c", "sleep 30; true"], Duration::from_millis(100))
+                .is_none()
         );
         assert!(started.elapsed() < Duration::from_secs(5));
     }
