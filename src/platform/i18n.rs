@@ -65,12 +65,18 @@ unsafe extern "C" {
     fn bind_textdomain_codeset(domain: *const c_char, codeset: *const c_char) -> *mut c_char;
 }
 
-/// Pick the language and install the catalog lookup.
-pub fn init(language: Language) {
-    // Adopt the environment's locale: it is what GLib's date formatter reads,
-    // and it is what gettext consults around `LANGUAGE`.
+/// Adopt the environment's locale once, before GTK or any worker thread is
+/// started. Doing this from `init` on the activate path mutates process-wide
+/// C locale state after GTK has already initialised.
+pub fn adopt_environment_locale() {
     unsafe {
         libc::setlocale(libc::LC_ALL, c"".as_ptr());
+    }
+}
+
+/// Pick the language and install the catalog lookup.
+pub fn init(language: Language) {
+    unsafe {
         bindtextdomain(domain().as_ptr(), directory().as_ptr());
         // The catalogs are UTF-8. Without pinning the output codeset, gettext
         // would convert to the user's charset, which a Rust `String` cannot
