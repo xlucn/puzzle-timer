@@ -189,8 +189,8 @@ nested display is the supported way to script a run.
 ## How it works
 
 The window is built with `gtk4-rs` and `libadwaita`; `src/main.rs` only starts
-the application and loads the stylesheet. `style.css` is compiled into the
-binary, so a stylesheet change needs a rebuild.
+the application and loads the stylesheet. `src/ui/style.css` is compiled into
+the binary, so a stylesheet change needs a rebuild.
 
 The scramble module is vendored as a JavaScript file and evaluated in
 JavaScriptCore on a dedicated thread. The UI sends it plain requests and

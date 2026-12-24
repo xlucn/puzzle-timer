@@ -55,8 +55,8 @@ src/
 └── ui/                  GTK widgets — the only place that imports gtk4/libadwaita
 ```
 
-`style.css` sits at the repository root and is compiled in. `vendor/` holds the
-scramble bundle. `data/` holds the hicolor icon tree (full-colour and symbolic)
+`src/ui/style.css` sits beside the UI modules and is compiled in. `vendor/`
+holds the scramble bundle. `data/` holds the hicolor icon tree (full-colour and symbolic)
 and `io.github.xlucn.PuzzleTimer.desktop` (named after the application id, which
 is what a window exports and the shell matches). `po/` holds the gettext
 catalogs: `LINGUAS` lists

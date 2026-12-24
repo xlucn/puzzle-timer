@@ -245,7 +245,7 @@ struct App {
 
 pub fn load_css() {
     let provider = gtk::CssProvider::new();
-    provider.load_from_string(include_str!("../../style.css"));
+    provider.load_from_string(include_str!("style.css"));
 
     if let Some(display) = gtk::gdk::Display::default() {
         // In a source checkout the icons are beside `src/`. A release build
