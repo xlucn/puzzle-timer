@@ -15,6 +15,8 @@
 //! position it had, and `restore()` puts it back exactly there. That is what
 //! makes the undo toast work without keeping a second copy of history.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 use super::time::Penalty;
@@ -167,14 +169,42 @@ impl Default for Session {
 
 impl Session {
     /// `initial` is copied — the caller may own that vector (the file loader
-    /// does).
-    pub fn new(initial: Vec<Solve>) -> Self {
-        let next_id = initial.iter().map(|solve| solve.id).max().unwrap_or(0) + 1;
+    /// does). Duplicate ids from a hand-edited file are repaired so every
+    /// solve keeps a unique identity; `next_id` never overflows.
+    pub fn new(mut initial: Vec<Solve>) -> Self {
+        let max_id = initial.iter().map(|solve| solve.id).max().unwrap_or(0);
+        let mut next_id = max_id.checked_add(1).unwrap_or(0);
+        let mut reserved: HashSet<u64> = initial.iter().map(|solve| solve.id).collect();
+        let mut seen: HashSet<u64> = HashSet::with_capacity(initial.len());
+        for solve in &mut initial {
+            if seen.insert(solve.id) {
+                continue;
+            }
+            while reserved.contains(&next_id) || seen.contains(&next_id) {
+                next_id = next_id.wrapping_add(1);
+            }
+            solve.id = next_id;
+            seen.insert(next_id);
+            reserved.insert(next_id);
+            next_id = next_id.wrapping_add(1);
+        }
         Self {
             items: initial,
             next_id,
             listeners: Vec::new(),
             next_listener_id: 1,
+        }
+    }
+
+    /// Next unused solve id. The normal path is monotonic; the scan guards the
+    /// `u64::MAX` boundary loaded from a hand-edited file.
+    fn allocate_id(&mut self) -> u64 {
+        loop {
+            let candidate = self.next_id;
+            self.next_id = self.next_id.wrapping_add(1);
+            if self.find(candidate).is_none() {
+                return candidate;
+            }
         }
     }
 
@@ -205,8 +235,9 @@ impl Session {
 
     /// Append a finished solve; returns it with its assigned id.
     pub fn add(&mut self, solve: NewSolve) -> Solve {
+        let id = self.allocate_id();
         let stored = Solve {
-            id: self.next_id,
+            id,
             time_ms: solve.time_ms,
             scramble: solve.scramble,
             scramble_type: solve.scramble_type,
@@ -214,7 +245,6 @@ impl Session {
             penalty: solve.penalty,
             comment: solve.comment,
         };
-        self.next_id += 1;
         self.items.push(stored.clone());
         self.emit(SessionChange::Added {
             solve: stored.clone(),
@@ -244,9 +274,13 @@ impl Session {
         }
 
         let position = removed.position.min(self.items.len());
-        // An id from before a restart can exceed this run's counter.
-        if removed.solve.id >= self.next_id {
-            self.next_id = removed.solve.id + 1;
+        // An id from before a restart can exceed this run's counter. At the
+        // `u64::MAX` boundary leave the counter alone; `allocate_id` skips
+        // occupied ids if the wrapped candidate is taken.
+        if let Some(next) = removed.solve.id.checked_add(1) {
+            if removed.solve.id >= self.next_id && next > self.next_id {
+                self.next_id = next;
+            }
         }
         self.items.insert(position, removed.solve.clone());
 
