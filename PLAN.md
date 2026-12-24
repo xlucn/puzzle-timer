@@ -2102,7 +2102,7 @@ source. The timer sends packets about ten times a second and powers off after
 ten minutes idle. Capture volume at 63/63 clips with Mic Boost 3/3; decoding
 still works, and lowering gain is optional.
 
-**Follow-up (2026-12-24, working tree):**
+**Follow-up (2026-12-24, committed `d23a332`):**
 
 - Preferences input-source subtitle tells the user to try another source if
   the timer is not detected, such as a stereo microphone instead of a digital
@@ -2785,8 +2785,9 @@ Evidence:
   (Flatpak's Flathub half); M19 (a full-parity Vala comparison on a branch;
   `main` stays Rust, 2026-12-06) is on hold by user call 2026-12-24.**
   Stackmat-compatible external-timer support landed post-M18 in `2518a61`
-  (2026-12-19), with the Preferences tip, no-signal hint and
-  `docs/external-timer.md` follow-up awaiting live-test review. M13 is out of
+  (2026-12-19); the Preferences tip, no-signal hint, Flatpak capture fix and
+  `docs/external-timer.md` follow-up landed in `d23a332` after live desktop
+  and Flatpak hardware runs. M13 is out of
   the queue: it landed
   2026-10-22 as `v0.1.0`;
   M14 (touch input) joined it on 2026-10-23, M7 (size preferences) on
@@ -2829,7 +2830,7 @@ Evidence:
   are deliberately unsupported. Preferences store
   `stackmatInput`/`stackmatDevice`; external packets own start/stop and bypass
   WCA inspection. The Preferences tip, no-signal hint and
-  `docs/external-timer.md` are in the working tree. Live desktop and Flatpak
+  `docs/external-timer.md` landed in `d23a332`. Live desktop and Flatpak
   hardware runs on 2026-12-24 both recorded a timer-reported solve; the
   Flatpak run also fixed the sandbox's `pw-record` failure by preferring
   `parec`/`parecord` under `FLATPAK_ID` and retrying when a recorder exits

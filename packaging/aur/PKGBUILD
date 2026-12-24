@@ -8,7 +8,7 @@
 # The package tracks `main` and builds through Meson, which is the project's
 # own install path: Meson places the binary, the desktop entry, the icon set
 # and the gettext catalogs where a session looks for them, and bakes the
-# install prefix in so the binary finds `$prefix/share/locale` at runtime. A
+# install prefix in so the binary finds `$prefix/share/puzzle-timer/locale` at runtime. A
 # `cargo build` on its own would read a build directory that does not exist on
 # the target machine and quietly fall back to English.
 
