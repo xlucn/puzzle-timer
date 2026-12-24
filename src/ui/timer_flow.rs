@@ -255,16 +255,26 @@ impl App {
     }
 
     /// A press on the start target. Touch always starts the timer; the mouse
-    /// is opt-in so a stray click cannot arm a solve.
-    pub(super) fn start_press(&self, touch: bool) {
+    /// is opt-in so a stray click cannot arm a solve. Returns whether the
+    /// press took effect, so the matching release can undo it even if the
+    /// preference changed in between.
+    pub(super) fn start_press(&self, touch: bool) -> bool {
         if touch || self.preferences.borrow().mouse_start {
             self.key_down(START_KEY);
+            true
+        } else {
+            false
         }
     }
 
-    pub(super) fn end_press(&self, touch: bool) {
-        if touch || self.preferences.borrow().mouse_start {
-            self.key_up(START_KEY);
-        }
+    pub(super) fn end_press(&self, _touch: bool) {
+        self.key_up(START_KEY);
+    }
+
+    /// The pointer gesture was cancelled (a second finger, a grab change or
+    /// the window losing the touch): abandon the hold without starting a run.
+    pub(super) fn cancel_press(&self, _touch: bool) {
+        self.timer.borrow_mut().cancel_press(START_KEY, now_ms());
+        self.ensure_ticking();
     }
 }

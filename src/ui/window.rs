@@ -609,10 +609,26 @@ fn install_keys(app: &Rc<App>, start_target: &gtk::Box) {
             if modifiers.intersects(command_mask()) {
                 return glib::Propagation::Proceed;
             }
+            let app = slot.borrow().clone();
+            let Some(app) = app else {
+                return glib::Propagation::Proceed;
+            };
+            // An entry or dialog field owns its typing; the timer controller
+            // must not swallow spaces or Escape before the focused widget sees
+            // them.
+            if text_input_focused(app.window.upcast_ref::<gtk::Window>()) {
+                return glib::Propagation::Proceed;
+            }
             let Some(id) = key_id(keyval) else {
                 return glib::Propagation::Proceed;
             };
-            with_app(&slot, |app| app.key_down(&id));
+            let state = app.timer.borrow().state();
+            if id != START_KEY && id != "escape" && state != TimerState::Running {
+                // Leave ordinary navigation and activation keys (Tab, arrows,
+                // Enter, mnemonics) to the focused widget.
+                return glib::Propagation::Proceed;
+            }
+            app.key_down(&id);
             glib::Propagation::Stop
         });
     }
@@ -628,21 +644,56 @@ fn install_keys(app: &Rc<App>, start_target: &gtk::Box) {
 
     let gesture = gtk::GestureClick::new();
     gesture.set_button(1);
+    // One pointer sequence drives the timer; extra fingers during a hold must
+    // not produce a second press/release pair.
+    gesture.set_exclusive(true);
+    let active_press = Rc::new(Cell::new(false));
     {
         let slot = Rc::clone(&app.slot);
+        let active_press = Rc::clone(&active_press);
         gesture.connect_pressed(move |gesture, _, _, _| {
             let touch = is_touch(gesture);
-            with_app(&slot, |app| app.start_press(touch));
+            if let Some(app) = slot.borrow().clone() {
+                active_press.set(app.start_press(touch));
+            }
         });
     }
     {
         let slot = Rc::clone(&app.slot);
+        let active_press = Rc::clone(&active_press);
         gesture.connect_released(move |gesture, _, _, _| {
             let touch = is_touch(gesture);
-            with_app(&slot, |app| app.end_press(touch));
+            if active_press.replace(false) {
+                with_app(&slot, |app| app.end_press(touch));
+            }
+        });
+    }
+    {
+        let slot = Rc::clone(&app.slot);
+        let active_press = Rc::clone(&active_press);
+        gesture.connect_cancel(move |gesture, _| {
+            let touch = is_touch(gesture);
+            if active_press.replace(false) {
+                with_app(&slot, |app| app.cancel_press(touch));
+            }
         });
     }
     start_target.add_controller(gesture);
+}
+
+/// Whether focus is inside a text-editing widget, whose keys belong to it.
+fn text_input_focused(window: &gtk::Window) -> bool {
+    let mut widget = gtk::prelude::RootExt::focus(window);
+    while let Some(current) = widget {
+        if current.is::<gtk::Text>()
+            || current.is::<gtk::TextView>()
+            || current.is::<gtk::SpinButton>()
+        {
+            return true;
+        }
+        widget = current.parent();
+    }
+    false
 }
 
 /// A touch screen or a pen always drives the timer; the mouse and a
