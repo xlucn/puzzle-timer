@@ -293,12 +293,13 @@ pub enum MessageKey {
     ToastSessionListUnreadable,
     ToastSettingsUnreadable,
     ToastTimerInputFailed,
+    ToastSaveFailed,
 }
 
 impl MessageKey {
     /// Every key, in declaration order: what the template generator and the
     /// catalog tests walk.
-    pub const ALL: [MessageKey; 229] = [
+    pub const ALL: [MessageKey; 230] = [
         MessageKey::AppName,
         MessageKey::AppAboutComments,
         MessageKey::AppAboutBuiltWith,
@@ -528,6 +529,7 @@ impl MessageKey {
         MessageKey::ToastSessionListUnreadable,
         MessageKey::ToastSettingsUnreadable,
         MessageKey::ToastTimerInputFailed,
+        MessageKey::ToastSaveFailed,
     ];
 }
 

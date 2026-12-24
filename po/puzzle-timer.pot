@@ -891,6 +891,10 @@ msgstr ""
 msgid "Timer input stopped — check the audio source"
 msgstr ""
 
+#: src/locales/en.rs:326
+msgid "Could not save data, check logs for details."
+msgstr ""
+
 #: src/core/scramble_types.rs
 #: src/core/scramble_types.rs
 msgid "WCA"

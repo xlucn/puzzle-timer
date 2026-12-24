@@ -19,6 +19,7 @@ impl App {
             NoticeKind::SessionList => MessageKey::ToastSessionListUnreadable,
             NoticeKind::SessionFile => MessageKey::ToastSessionFileUnreadable,
             NoticeKind::Settings => MessageKey::ToastSettingsUnreadable,
+            NoticeKind::SaveFailed => MessageKey::ToastSaveFailed,
         };
         let toast = adw::Toast::builder().title(t0(key)).timeout(10).build();
         self.toast_overlay.add_toast(toast);

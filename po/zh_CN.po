@@ -880,6 +880,10 @@ msgstr "无法读取设置 — 正在使用默认值"
 msgid "Timer input stopped — check the audio source"
 msgstr "计时器输入已停止 — 请检查音频源"
 
+#: src/locales/en.rs:326
+msgid "Could not save data, check logs for details."
+msgstr "无法保存数据，请查看日志了解详情。"
+
 #: src/core/scramble_types.rs
 msgid "WCA"
 msgstr "WCA"

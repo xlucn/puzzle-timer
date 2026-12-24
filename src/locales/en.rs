@@ -323,5 +323,8 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::ToastTimerInputFailed => {
             Message::Text("Timer input stopped — check the audio source")
         }
+        MessageKey::ToastSaveFailed => {
+            Message::Text("Could not save data, check logs for details.")
+        }
     }
 }

@@ -32,17 +32,23 @@ type SaveClock = Rc<RefCell<Option<glib::SourceId>>>;
 /// Arm the store's write clock unless it is already running. The bytes were
 /// serialised by `schedule_save`, so a later edit cannot change what is
 /// written; cancelling and re-arming would only postpone the flush.
-fn arm_save(store: &Rc<RefCell<Store>>, clock: &SaveClock) {
+fn arm_save(store: &Rc<RefCell<Store>>, clock: &SaveClock, notices: &Rc<Notices>) {
     if clock.borrow().is_some() {
         return;
     }
     let store = Rc::clone(store);
     let fired = Rc::clone(clock);
+    let notices = Rc::clone(notices);
     let id = glib::timeout_add_local_once(Duration::from_millis(SAVE_DELAY_MS), move || {
         // One shot: the tick is spent. Dropping the id, not removing it — a
         // source that has already run cannot be removed.
         *fired.borrow_mut() = None;
-        store.borrow_mut().flush();
+        if !store.borrow_mut().flush() {
+            notices.report(
+                NoticeKind::SaveFailed,
+                "failed to write queued session data".into(),
+            );
+        }
     });
     *clock.borrow_mut() = Some(id);
 }
@@ -57,10 +63,45 @@ pub enum NoticeKind {
     SessionFile,
     /// The preferences could not be read; defaults are in use.
     Settings,
+    /// A store write failed; the path and I/O error are in stderr.
+    SaveFailed,
 }
 
 /// Where a notice goes once the window can toast it.
 pub type NoticeSink = Rc<dyn Fn(NoticeKind)>;
+
+/// Notices share one queue between the window and the store's save listeners:
+/// startup notices wait here until the window can toast them, while later ones
+/// reach the sink immediately.
+struct Notices {
+    queued: RefCell<Vec<NoticeKind>>,
+    sink: RefCell<Option<NoticeSink>>,
+}
+
+impl Notices {
+    fn new() -> Rc<Self> {
+        Rc::new(Self {
+            queued: RefCell::new(Vec::new()),
+            sink: RefCell::new(None),
+        })
+    }
+
+    fn report(&self, kind: NoticeKind, detail: String) {
+        eprintln!("[store] {detail}");
+        match self.sink.borrow().clone() {
+            Some(sink) => sink(kind),
+            None => self.queued.borrow_mut().push(kind),
+        }
+    }
+
+    fn set_sink(&self, sink: NoticeSink) {
+        *self.sink.borrow_mut() = Some(sink);
+    }
+
+    fn take(&self) -> Vec<NoticeKind> {
+        std::mem::take(&mut *self.queued.borrow_mut())
+    }
+}
 
 pub struct AppState {
     /// The store, shared with every session's save listener.
@@ -68,11 +109,7 @@ pub struct AppState {
     library: RefCell<SessionLibrary>,
     sessions: RefCell<HashMap<String, SharedSession>>,
     preferences: RefCell<Preferences>,
-    /// Notes from before the window could toast, drained by it once it can.
-    notices: RefCell<Vec<NoticeKind>>,
-    /// Where later notices go — a session file is toasted the first time it
-    /// is opened, which may be long after startup.
-    notice_sink: RefCell<Option<NoticeSink>>,
+    notices: Rc<Notices>,
     /// The pending debounced write, if one is queued.
     save_clock: SaveClock,
 }
@@ -82,26 +119,30 @@ impl AppState {
     /// the window to report once it exists.
     pub fn load() -> Rc<Self> {
         let store = Rc::new(RefCell::new(Store::new()));
+        let notices = Notices::new();
 
         let index = store.borrow().load_index();
-        let mut notices = Vec::new();
         if let Some(detail) = index.notice {
-            eprintln!("[store] {detail}");
-            notices.push(NoticeKind::SessionList);
+            notices.report(NoticeKind::SessionList, detail);
         }
         let library = SessionLibrary::new(index.sessions, index.active_id.as_deref());
         if index.rebuilt {
             // First run, migration or recovery: the library was rebuilt from
             // the session files, so write that list back once.
-            store
+            let saved = store
                 .borrow()
                 .save_index(library.entries(), Some(library.active_id()));
+            if !saved {
+                notices.report(
+                    NoticeKind::SaveFailed,
+                    "failed to save the rebuilt session index".into(),
+                );
+            }
         }
 
         let loaded = store.borrow().load_preferences();
         if let Some(detail) = loaded.notice {
-            eprintln!("[store] {detail}");
-            notices.push(NoticeKind::Settings);
+            notices.report(NoticeKind::Settings, detail);
         }
 
         Rc::new(Self {
@@ -109,8 +150,7 @@ impl AppState {
             library: RefCell::new(library),
             sessions: RefCell::new(HashMap::new()),
             preferences: RefCell::new(loaded.preferences),
-            notices: RefCell::new(notices),
-            notice_sink: RefCell::new(None),
+            notices,
             save_clock: Rc::new(RefCell::new(None)),
         })
     }
@@ -118,17 +158,13 @@ impl AppState {
     /// Where notices go once the window exists. Anything the store reports
     /// after this is delivered at once; the startup ones are already queued.
     pub fn set_notice_sink(&self, sink: NoticeSink) {
-        *self.notice_sink.borrow_mut() = Some(sink);
+        self.notices.set_sink(sink);
     }
 
     /// Log a notice and hand it to the window, or queue it while there is no
     /// window to toast in yet.
     fn report(&self, kind: NoticeKind, detail: String) {
-        eprintln!("[store] {detail}");
-        match self.notice_sink.borrow().clone() {
-            Some(sink) => sink(kind),
-            None => self.notices.borrow_mut().push(kind),
-        }
+        self.notices.report(kind, detail);
     }
 
     pub fn store(&self) -> Rc<RefCell<Store>> {
@@ -145,7 +181,9 @@ impl AppState {
     pub fn set_preferences(&self, preferences: Preferences) {
         *self.preferences.borrow_mut() = preferences;
         let snapshot = self.preferences.borrow().clone();
-        self.store.borrow().save_preferences(&snapshot);
+        if !self.store.borrow().save_preferences(&snapshot) {
+            self.report(NoticeKind::SaveFailed, "failed to save preferences".into());
+        }
     }
 
     /// The active session's id. Read from the library, so it is the same
@@ -170,10 +208,11 @@ impl AppState {
 
         let store = Rc::clone(&self.store);
         let clock = Rc::clone(&self.save_clock);
+        let notices = Rc::clone(&self.notices);
         let save_id = id.to_string();
         session.borrow_mut().subscribe(move |_change, solves| {
             store.borrow_mut().schedule_save(&save_id, solves);
-            arm_save(&store, &clock);
+            arm_save(&store, &clock, &notices);
         });
 
         self.sessions
@@ -190,6 +229,7 @@ impl AppState {
         let session = Rc::new(RefCell::new(Session::new(solves)));
         let store = Rc::clone(&self.store);
         let clock = Rc::clone(&self.save_clock);
+        let notices = Rc::clone(&self.notices);
         let save_id = id.to_string();
         // Seeding does not emit a Session change, so queue the imported solves
         // explicitly: otherwise they would only reach disk if the user later
@@ -197,10 +237,10 @@ impl AppState {
         store
             .borrow_mut()
             .schedule_save(&save_id, session.borrow().solves());
-        arm_save(&store, &clock);
+        arm_save(&store, &clock, &notices);
         session.borrow_mut().subscribe(move |_change, solves| {
             store.borrow_mut().schedule_save(&save_id, solves);
-            arm_save(&store, &clock);
+            arm_save(&store, &clock, &notices);
         });
         self.sessions.borrow_mut().insert(id.to_string(), session);
     }
@@ -225,7 +265,12 @@ impl AppState {
     /// Persist the index. Called from the library listener, which receives the
     /// same entries, so this only has to write.
     pub fn save_index(&self, entries: &[SessionEntry], active_id: &str) {
-        self.store.borrow().save_index(entries, Some(active_id));
+        if !self.store.borrow().save_index(entries, Some(active_id)) {
+            self.report(
+                NoticeKind::SaveFailed,
+                "failed to save the session index".into(),
+            );
+        }
     }
 
     /// Copy the library out and write it — the one write path after a
@@ -247,11 +292,16 @@ impl AppState {
         if let Some(id) = self.save_clock.borrow_mut().take() {
             id.remove();
         }
-        self.store.borrow_mut().flush();
+        if !self.store.borrow_mut().flush() {
+            self.report(
+                NoticeKind::SaveFailed,
+                "failed to write queued session data".into(),
+            );
+        }
     }
 
     /// Take the notices queued before the window was ready.
     pub fn take_notices(&self) -> Vec<NoticeKind> {
-        std::mem::take(&mut self.notices.borrow_mut())
+        self.notices.take()
     }
 }

@@ -449,15 +449,15 @@ impl Store {
     /// change it — so there is nothing to debounce, and an immediate atomic
     /// write means a crash right after deleting a session cannot leave a ghost
     /// entry behind.
-    pub fn save_index(&self, sessions: &[SessionEntry], active_id: Option<&str>) {
+    pub fn save_index(&self, sessions: &[SessionEntry], active_id: Option<&str>) -> bool {
         let Some(data) = document(&IndexFile {
             version: INDEX_FILE_VERSION,
             active: active_id,
             sessions,
         }) else {
-            return;
+            return false;
         };
-        self.write_atomically(&self.index_path(), &data);
+        self.write_atomically(&self.index_path(), &data, "session index")
     }
 
     /// Read the preferences. A missing file means "defaults"; anything else
@@ -511,14 +511,14 @@ impl Store {
 
     /// Write the preferences now. A few dozen bytes, changed only when the user
     /// moves a setting — nothing to debounce.
-    pub fn save_preferences(&self, preferences: &Preferences) {
+    pub fn save_preferences(&self, preferences: &Preferences) -> bool {
         let Some(data) = document(&PreferencesFile {
             version: PREFERENCES_FILE_VERSION,
             preferences,
         }) else {
-            return;
+            return false;
         };
-        self.write_atomically(&self.preferences_path(), &data);
+        self.write_atomically(&self.preferences_path(), &data, "preferences")
     }
 
     /// Serialise now, write on the next [`Store::flush`] — keyed by session id,
@@ -551,17 +551,21 @@ impl Store {
     /// Write every pending change immediately. Safe when nothing is pending.
     /// A failed write keeps its entry: it is retried at the next flush rather
     /// than dropping the solve that produced it.
-    pub fn flush(&mut self) {
+    pub fn flush(&mut self) -> bool {
         let writes: Vec<(PathBuf, String)> = self
             .pending
             .iter()
             .map(|(file, data)| (file.clone(), data.clone()))
             .collect();
+        let mut all_saved = true;
         for (file, data) in writes {
-            if self.write_atomically(&file, &data) {
+            if self.write_atomically(&file, &data, "session data") {
                 self.pending.remove(&file);
+            } else {
+                all_saved = false;
             }
         }
+        all_saved
     }
 
     /// Forget any queued write for a session — used before its file goes away.
@@ -657,12 +661,12 @@ impl Store {
 
     /// Atomic: bytes to `<file>.tmp`, fsynced, then renamed over the target;
     /// the directory is synced too so the rename survives a power loss.
-    fn write_atomically(&self, file: &Path, data: &str) -> bool {
+    fn write_atomically(&self, file: &Path, data: &str, what: &str) -> bool {
         use std::io::Write;
 
         if self.protected.borrow().contains(file) {
             eprintln!(
-                "[store] refusing to overwrite {}: it could not be read or preserved",
+                "[store] refusing to overwrite {what} at {}: it could not be read or preserved",
                 file.display()
             );
             return false;
@@ -691,7 +695,10 @@ impl Store {
         match result {
             Ok(()) => true,
             Err(error) => {
-                eprintln!("[store] could not write {}: {error}", file.display());
+                eprintln!(
+                    "[store] could not write {what} to {}: {error}",
+                    file.display()
+                );
                 false
             }
         }
@@ -1684,10 +1691,24 @@ mod tests {
         let file = store.session_file_path("default").expect("path");
         store.protect(&file);
         store.schedule_save("default", &[solve(1)]);
-        store.flush();
+        assert!(!store.flush());
 
         assert!(store.has_pending());
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn reports_failed_index_and_preferences_writes() {
+        let (_home, store) = store();
+        let index = store.index_path();
+        store.protect(&index);
+        assert!(!store.save_index(&[SessionEntry::new("default", "Default")], Some("default")));
+        assert!(!index.exists());
+
+        let preferences = store.preferences_path();
+        store.protect(&preferences);
+        assert!(!store.save_preferences(&Preferences::default()));
+        assert!(!preferences.exists());
     }
 
     #[test]
