@@ -62,11 +62,11 @@ pub fn build_window(application: &adw::Application) {
         &sidebar.manager_button,
         {
             let slot = Rc::clone(&slot);
-            move |solves: Vec<Solve>| with_app(&slot, |app| app.delete_solves(solves))
+            move |ids: Vec<u64>| with_app(&slot, |app| app.delete_solves_by_ids(&ids))
         },
         {
             let slot = Rc::clone(&slot);
-            move |solves: Vec<Solve>| with_app(&slot, |app| app.edit_solves(solves))
+            move |ids: Vec<u64>| with_app(&slot, |app| app.edit_solves_by_ids(&ids))
         },
     );
 

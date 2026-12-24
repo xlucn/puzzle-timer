@@ -29,7 +29,6 @@ struct Row {
     time: String,
     ao5: String,
     ao12: String,
-    solve: Solve,
 }
 
 #[derive(Default)]
@@ -61,7 +60,6 @@ impl Rows {
                 time: format_solve(solve.time_ms, solve.penalty),
                 ao5: average_text(ao5[index]),
                 ao12: average_text(ao12[index]),
-                solve: solve.clone(),
             })
             .collect();
     }
@@ -141,12 +139,12 @@ impl TimesList {
         session_control: &impl IsA<gtk::Widget>,
         new_control: &impl IsA<gtk::Widget>,
         manager_control: &impl IsA<gtk::Widget>,
-        on_delete: impl Fn(Vec<Solve>) + 'static,
-        on_edit: impl Fn(Vec<Solve>) + 'static,
+        on_delete: impl Fn(Vec<u64>) + 'static,
+        on_edit: impl Fn(Vec<u64>) + 'static,
     ) -> Rc<Self> {
         let rows: Rc<std::cell::RefCell<Rows>> = Rc::default();
-        let on_delete: Rc<dyn Fn(Vec<Solve>)> = Rc::new(on_delete);
-        let on_edit: Rc<dyn Fn(Vec<Solve>)> = Rc::new(on_edit);
+        let on_delete: Rc<dyn Fn(Vec<u64>)> = Rc::new(on_delete);
+        let on_edit: Rc<dyn Fn(Vec<u64>)> = Rc::new(on_edit);
 
         let model = gtk::StringList::new(&[]);
         let selection = gtk::MultiSelection::new(Some(model.clone()));
@@ -274,9 +272,9 @@ impl TimesList {
             let list = Rc::clone(&list);
             let on_delete = Rc::clone(&on_delete);
             delete_button.connect_clicked(move |_| {
-                let solves = list.selected_solves();
-                if !solves.is_empty() {
-                    on_delete(solves);
+                let ids = list.selected_ids();
+                if !ids.is_empty() {
+                    on_delete(ids);
                 }
             });
         }
@@ -284,9 +282,9 @@ impl TimesList {
             let list = Rc::clone(&list);
             let on_edit = Rc::clone(&on_edit);
             edit_button.connect_clicked(move |_| {
-                let solves = list.selected_solves();
-                if solves.len() == 1 {
-                    on_edit(solves);
+                let ids = list.selected_ids();
+                if ids.len() == 1 {
+                    on_edit(ids);
                 }
             });
         }
@@ -296,14 +294,14 @@ impl TimesList {
             let list = Rc::clone(&list);
             let on_edit = Rc::clone(&on_edit);
             view.connect_activate(move |_, position| {
-                let solves: Vec<Solve> = list
+                let ids: Vec<u64> = list
                     .rows
                     .borrow()
                     .at(position as usize)
-                    .map(|row| vec![row.solve.clone()])
+                    .map(|row| vec![row.id])
                     .unwrap_or_default();
-                if solves.len() == 1 {
-                    on_edit(solves);
+                if ids.len() == 1 {
+                    on_edit(ids);
                 }
             });
         }
@@ -331,9 +329,9 @@ impl TimesList {
         self.sync_footer();
     }
 
-    /// The solves behind the selected rows, oldest first, so the caller can
-    /// delete them in one undoable batch.
-    pub fn selected_solves(&self) -> Vec<Solve> {
+    /// The ids behind the selected rows, oldest first, so the caller can
+    /// fetch and delete them in one undoable batch.
+    pub fn selected_ids(&self) -> Vec<u64> {
         let selected = self.selection.selection();
         let rows = self.rows.borrow();
         // Rows are newest first; walk them backwards for oldest-first order.
@@ -342,39 +340,39 @@ impl TimesList {
             .enumerate()
             .rev()
             .filter(|(position, _)| selected.contains(*position as u32))
-            .map(|(_, row)| row.solve.clone())
+            .map(|(_, row)| row.id)
             .collect()
     }
 
     /// Reflect the current selection in the footer toolbar.
     fn sync_footer(&self) {
-        let solves = self.selected_solves();
-        let has_selection = !solves.is_empty();
+        let selected = self.selection.selection();
+        let rows = self.rows.borrow();
+        let selected_rows: Vec<&Row> = rows
+            .entries
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(position, _)| selected.contains(*position as u32))
+            .map(|(_, row)| row)
+            .collect();
+        let count = selected_rows.len();
+        let has_selection = count > 0;
         self.action_bar.set_revealed(has_selection);
         // While collapsed the bar's buttons must not take keyboard focus.
         self.footer_row.set_sensitive(has_selection);
         // One edit dialog, one record; a child's sensitivity only ever
         // restricts its parents', so set it after the row's flag.
-        self.edit_button.set_sensitive(solves.len() == 1);
+        self.edit_button.set_sensitive(count == 1);
         if !has_selection {
             return;
         }
-        let text = if let [solve] = solves.as_slice() {
-            let number = self
-                .rows
-                .borrow()
-                .entries
-                .iter()
-                .find(|row| row.id == solve.id)
-                .map_or(0, |row| row.number);
-            format!(
-                "#{number}  ·  {}",
-                crate::core::time::format_solve(solve.time_ms, solve.penalty)
-            )
+        let text = if let [row] = selected_rows.as_slice() {
+            format!("#{}  ·  {}", row.number, row.time)
         } else {
             t(
                 MessageKey::ListSelected,
-                &[("count", Param::Number(solves.len() as f64))],
+                &[("count", Param::Number(count as f64))],
             )
         };
         self.footer_info.set_label(&text);

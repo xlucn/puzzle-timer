@@ -1,6 +1,34 @@
 use super::*;
 
 impl App {
+    /// Resolve selected row ids against the active session, preserving the
+    /// session's chronological order.
+    fn active_solves_by_ids(&self, ids: &[u64]) -> Vec<Solve> {
+        let session = self.state.active_session();
+        let session = session.borrow();
+        let wanted: std::collections::HashSet<u64> = ids.iter().copied().collect();
+        session
+            .solves()
+            .iter()
+            .filter(|solve| wanted.contains(&solve.id))
+            .cloned()
+            .collect()
+    }
+
+    pub(super) fn delete_solves_by_ids(&self, ids: &[u64]) {
+        let solves = self.active_solves_by_ids(ids);
+        if !solves.is_empty() {
+            self.delete_solves(solves);
+        }
+    }
+
+    pub(super) fn edit_solves_by_ids(&self, ids: &[u64]) {
+        let solves = self.active_solves_by_ids(ids);
+        if !solves.is_empty() {
+            self.edit_solves(solves);
+        }
+    }
+
     pub(super) fn refresh_solves(&self) {
         let session = self.state.active_session();
         let session = session.borrow();
@@ -68,9 +96,9 @@ impl App {
         if self.timer.borrow().state() == TimerState::Running {
             return;
         }
-        let solves = self.times.selected_solves();
-        if !solves.is_empty() {
-            self.delete_solves(solves);
+        let ids = self.times.selected_ids();
+        if !ids.is_empty() {
+            self.delete_solves_by_ids(&ids);
         }
     }
 
@@ -78,15 +106,15 @@ impl App {
         if self.timer.borrow().state() == TimerState::Running {
             return;
         }
-        let solves = self.times.selected_solves();
-        if solves.is_empty() {
+        let ids = self.times.selected_ids();
+        if ids.is_empty() {
             return;
         }
         {
             let session = self.state.active_session();
             let mut session = session.borrow_mut();
-            for solve in &solves {
-                session.set_penalty(solve.id, penalty);
+            for id in ids {
+                session.set_penalty(id, penalty);
             }
         }
         self.refresh_solves();
@@ -98,20 +126,19 @@ impl App {
         if self.timer.borrow().state() == TimerState::Running {
             return;
         }
-        let mut solves = self.times.selected_solves();
-        if solves.len() != 1 {
-            solves = self
+        let mut ids = self.times.selected_ids();
+        if ids.len() != 1 {
+            ids = self
                 .state
                 .active_session()
                 .borrow()
                 .solves()
                 .last()
-                .cloned()
-                .map(|solve| vec![solve])
+                .map(|solve| vec![solve.id])
                 .unwrap_or_default();
         }
-        if !solves.is_empty() {
-            self.edit_solves(solves);
+        if !ids.is_empty() {
+            self.edit_solves_by_ids(&ids);
         }
     }
 
