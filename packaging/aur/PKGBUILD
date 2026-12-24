@@ -32,15 +32,19 @@ sha256sums=('SKIP')
 
 pkgver() {
   cd "$pkgname"
+  # Match the release tag for the version Cargo.toml declares, exactly as the
+  # CI version job does: the rolling `snapshot` release creates a tag too, and
+  # an unqualified `git describe` could pick that instead of `v<version>`.
   # The tag carries a leading `v`, which pacman would sort below the bare
   # number (`vercmp v0.4.0 0.4.0` is -1), so it is dropped before the
   # `<tag>.r<count>.g<hash>` form is built. `--tags` keeps a lightweight tag
-  # working; the fallback covers a clone with no tags at all.
-  local described
-  if described=$(git describe --long --tags 2>/dev/null); then
+  # working; the fallback covers a clone with no matching tag at all.
+  local version described
+  version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+  if described=$(git describe --long --tags --match "v$version" 2>/dev/null); then
     printf '%s\n' "$described" | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
   else
-    printf 'r%s.%s\n' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+    printf '%s.r%s.%s\n' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
   fi
 }
 
