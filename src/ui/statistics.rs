@@ -414,7 +414,6 @@ fn records_group(solves: &[Solve]) -> adw::PreferencesGroup {
             // Built on the first expand, then left alone: a history can be
             // thousands of rows long.
             let populated = std::rc::Rc::new(std::cell::Cell::new(false));
-            let action_ = action.clone();
             let history = history.clone();
             action.connect_expanded_notify(move |row| {
                 if populated.get() || !row.is_expanded() {
@@ -438,10 +437,10 @@ fn records_group(solves: &[Solve]) -> adw::PreferencesGroup {
                             .css_classes(["numeric", "dim-label"])
                             .build(),
                     );
-                    action_.add_row(&entry);
+                    row.add_row(&entry);
                 }
                 if first > 0 {
-                    action_.add_row(
+                    row.add_row(
                         &adw::ActionRow::builder()
                             .title(plural(MessageKey::StatsRecordsOlder, first))
                             .activatable(false)
