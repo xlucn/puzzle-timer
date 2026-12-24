@@ -595,6 +595,11 @@ pub struct SessionStats {
     pub best: [Option<BestWindow>; STAT_COUNT],
     /// Per-kind PB target.
     pub target: [PbTarget; STAT_COUNT],
+    /// Per-solve window value for every kind, the same arrays that were
+    /// scanned for `current` and `best`. Retaining them lets the Statistics
+    /// dialog build the PB histories and trend chart without recomputing the
+    /// windows.
+    pub windows: [Vec<f64>; STAT_COUNT],
     pub mean: SessionMean,
     pub best_single_ms: Option<f64>,
     pub spread: Spread,
@@ -614,6 +619,10 @@ impl SessionStats {
     pub fn target_for(&self, kind: StatKind) -> PbTarget {
         self.target[kind.index()]
     }
+
+    pub fn window_for(&self, kind: StatKind) -> &[f64] {
+        &self.windows[kind.index()]
+    }
 }
 
 pub fn session_stats(solves: &[Solve]) -> SessionStats {
@@ -621,12 +630,14 @@ pub fn session_stats(solves: &[Solve]) -> SessionStats {
     let mut current = [f64::NAN; STAT_COUNT];
     let mut best = [None; STAT_COUNT];
     let mut target = [PbTarget::None; STAT_COUNT];
+    let mut windows: [Vec<f64>; STAT_COUNT] = std::array::from_fn(|_| Vec::new());
     for kind in STAT_KINDS {
         let index = kind.index();
         let values = window_at_each(&times, kind);
         current[index] = values.last().copied().unwrap_or(f64::NAN);
         best[index] = best_from_values(&values);
         target[index] = pb_target_from_best(&times, kind, best[index]);
+        windows[index] = values;
     }
     let mut total_ms = 0.0;
     for solve in solves {
@@ -638,6 +649,7 @@ pub fn session_stats(solves: &[Solve]) -> SessionStats {
         current,
         best,
         target,
+        windows,
         mean: session_mean(&times),
         best_single_ms: best_single(&times),
         spread: spread(&times),
@@ -1102,6 +1114,17 @@ mod tests {
         assert_eq!(stats.mean.count, 4);
         assert!(stats.best_for(StatKind::Ao5).is_some());
         assert_eq!(stats.target_for(StatKind::Single), PbTarget::Value(8_990.0));
+        for kind in STAT_KINDS {
+            let expected = window_at_each(&stats.times, kind);
+            let actual = stats.window_for(kind);
+            assert_eq!(actual.len(), expected.len(), "{kind:?}");
+            for (index, (actual, expected)) in actual.iter().zip(&expected).enumerate() {
+                assert!(
+                    actual == expected || (actual.is_nan() && expected.is_nan()),
+                    "{kind:?} row {index}: {actual} vs {expected}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -235,6 +235,13 @@ fn trend_segments(
 /// a spike. The ao5/ao12 points sit at the *last* solve of their window, the
 /// same x the solve list gives that average.
 pub fn trend(times: &[f64]) -> Option<Trend> {
+    let ao5 = window_at_each(times, StatKind::Ao5);
+    let ao12 = window_at_each(times, StatKind::Ao12);
+    trend_from_values(times, &ao5, &ao12)
+}
+
+/// [`trend`] with the per-solve ao5 and ao12 windows already computed.
+pub fn trend_from_values(times: &[f64], ao5: &[f64], ao12: &[f64]) -> Option<Trend> {
     let mut best = f64::INFINITY;
     let mut worst = f64::NEG_INFINITY;
     let mut count = 0;
@@ -312,8 +319,7 @@ pub fn trend(times: &[f64]) -> Option<Trend> {
         kind: StatKind::Single,
         segments: trend_segments(times.iter().copied(), x_at, y_at),
     }];
-    for kind in [StatKind::Ao5, StatKind::Ao12] {
-        let values = window_at_each(times, kind);
+    for (kind, values) in [(StatKind::Ao5, ao5), (StatKind::Ao12, ao12)] {
         series.push(TrendSeries {
             kind,
             segments: trend_segments(values.iter().copied(), x_at, y_at),
@@ -529,6 +535,14 @@ mod tests {
         );
         assert_eq!(chart.plot_min_ms, 12_300.0);
         assert_eq!(chart.plot_max_ms, 12_400.0);
+    }
+
+    #[test]
+    fn trend_from_values_matches_trend() {
+        let times = [10_000.0, 12_000.0, 11_000.0, 13_000.0, 9_000.0, 14_000.0];
+        let ao5 = window_at_each(&times, StatKind::Ao5);
+        let ao12 = window_at_each(&times, StatKind::Ao12);
+        assert_eq!(trend_from_values(&times, &ao5, &ao12), trend(&times));
     }
 
     #[test]

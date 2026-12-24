@@ -1,8 +1,8 @@
 //! The statistics dialog: averages and records, then the charts.
 //!
 //! Everything on the page comes from `core` — `session_stats`, `activity`,
-//! `pb_history`, `histogram`, `trend` — so the dialog only decides how the
-//! numbers are arranged. Times are core-formatted; dates go through the
+//! `pb_history_from_values`, `histogram`, `trend_from_values` — so the dialog
+//! only decides how the numbers are arranged. Times are core-formatted; dates go through the
 //! platform formatter, which is where the month names live.
 //!
 //! The tab strip sits in the header while there is room and moves to a bottom
@@ -14,9 +14,9 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use crate::core::activity::{Activity, activity, heatmap};
-use crate::core::charts::{histogram, trend};
+use crate::core::charts::{histogram, trend_from_values};
 use crate::core::i18n::{MessageKey, Param, t, t0};
-use crate::core::records::{PbRecord, held_days, held_solves, pb_history};
+use crate::core::records::{PbRecord, held_days, held_solves, pb_history_from_values};
 use crate::core::session::{Session, Solve};
 use crate::core::stats::{PbTarget, STAT_KINDS, SessionStats, StatKind, session_stats};
 use crate::core::time::{format_average, format_solve, format_time};
@@ -377,7 +377,7 @@ fn overview_group(stats: &SessionStats, days: &Activity, total: usize) -> adw::P
     group
 }
 
-fn records_group(solves: &[Solve]) -> adw::PreferencesGroup {
+fn records_group(solves: &[Solve], stats: &SessionStats) -> adw::PreferencesGroup {
     let total = solves.len();
     let group = adw::PreferencesGroup::builder()
         .title(t0(MessageKey::StatsRecordsGroup))
@@ -385,7 +385,7 @@ fn records_group(solves: &[Solve]) -> adw::PreferencesGroup {
         .build();
 
     for kind in STAT_KINDS {
-        let history = pb_history(solves, kind);
+        let history = pb_history_from_values(solves, stats.window_for(kind));
         let current = history.last();
 
         let action = adw::ExpanderRow::builder()
@@ -757,7 +757,7 @@ fn build(parent: &impl IsA<gtk::Widget>, session: &Session) {
         .build();
     summary.append(&averages_group(&stats, solves));
     summary.append(&overview_group(&stats, &days, solves.len()));
-    summary.append(&records_group(solves));
+    summary.append(&records_group(solves, &stats));
 
     // ---- charts ------------------------------------------------------------
     let charts = gtk::Box::builder()
@@ -769,7 +769,11 @@ fn build(parent: &impl IsA<gtk::Widget>, session: &Session) {
         .margin_bottom(18)
         .build();
     let distribution = histogram(&stats.times);
-    let trend_data = trend(&stats.times);
+    let trend_data = trend_from_values(
+        &stats.times,
+        stats.window_for(StatKind::Ao5),
+        stats.window_for(StatKind::Ao12),
+    );
     if let Some(distribution) = &distribution {
         charts.append(&chart_section(
             MessageKey::StatsChartsDistribution,
