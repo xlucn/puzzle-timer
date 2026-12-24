@@ -146,7 +146,8 @@ impl App {
         let Some(solve) = solves.first().cloned() else {
             return;
         };
-        let session = self.state.active_session();
+        let session_id = self.state.active_id();
+        let session = self.state.session(&session_id);
         let number = session
             .borrow()
             .index_of(solve.id)
@@ -155,12 +156,20 @@ impl App {
             let session = Rc::clone(&session);
             let slot = self.slot.clone();
             move |penalty, comment| {
-                {
-                    let mut session = session.borrow_mut();
-                    session.set_penalty(solve.id, penalty);
-                    session.set_comment(solve.id, comment);
-                }
-                with_app(&slot, |app| app.refresh_solves());
+                with_app(&slot, |app| {
+                    // The dialog is modal-looking but a session can still be
+                    // deleted through an accelerator while it is open; saving
+                    // must not resurrect that session's file.
+                    if app
+                        .state
+                        .with_library(|library| library.find(&session_id).is_some())
+                    {
+                        let mut session = session.borrow_mut();
+                        session.set_penalty(solve.id, penalty);
+                        session.set_comment(solve.id, comment);
+                    }
+                    app.refresh_solves();
+                });
             }
         });
     }
