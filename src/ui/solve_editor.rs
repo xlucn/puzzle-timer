@@ -189,22 +189,26 @@ pub fn open(
     dialog.set_child(Some(&toolbar));
 
     {
-        let dialog = dialog.clone();
+        let dialog = dialog.downgrade();
         cancel.connect_clicked(move |_| {
-            dialog.close();
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.close();
+            }
         });
     }
 
     let on_save = Rc::new(on_save);
     {
-        let dialog = dialog.clone();
+        let dialog = dialog.downgrade();
         let group = group.clone();
         let comment = comment.clone();
         save.connect_clicked(move |_| {
             let penalty = penalty_of(group.active_name().as_deref());
             let text = comment.text().trim().to_string();
             on_save(penalty, (!text.is_empty()).then_some(text));
-            dialog.close();
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.close();
+            }
         });
     }
 
