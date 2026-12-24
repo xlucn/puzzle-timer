@@ -131,11 +131,15 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         let state = Rc::clone(&app.state);
         let alive = Rc::clone(&alive);
         let slot = app.slot.clone();
+        let this = dialog.clone();
         dialog.connect_closed(move |_| {
             alive.set(false);
             state.with_library(|library| library.unsubscribe(listener));
             slot.borrow_mut().as_ref().inspect(|app| {
-                app.manager_dialog.borrow_mut().take();
+                let mut stored = app.manager_dialog.borrow_mut();
+                if stored.as_ref().is_some_and(|dialog| dialog == &this) {
+                    stored.take();
+                }
             });
         });
     }
