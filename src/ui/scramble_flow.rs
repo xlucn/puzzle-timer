@@ -10,9 +10,9 @@ impl App {
             return;
         };
         let prefs = self.preferences.borrow();
-        self.worker.borrow().submit(Job {
+        let submitted = self.worker.borrow().submit(Job {
             seq: request.seq,
-            type_id: request.type_id,
+            type_id: request.type_id.clone(),
             length: request.length,
             pre_scramble: prefs.pre_scramble.clone(),
             // Always fetch the diagram, as v0.3.0 did: the preference only
@@ -21,6 +21,13 @@ impl App {
             with_image: true,
             fast: self.fast_scramble.get(),
         });
+        if !submitted {
+            self.feed.borrow_mut().settle(
+                request.seq,
+                &request.type_id,
+                Err("the scramble worker has stopped".into()),
+            );
+        }
     }
 
     pub(super) fn render_feed(&self) {

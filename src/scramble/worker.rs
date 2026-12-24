@@ -58,7 +58,16 @@ impl ScrambleWorker {
         let handle = std::thread::Builder::new()
             .name("scramble".into())
             .spawn(move || {
-                let mut engine = DefaultEngine::new(&seed);
+                // A panic in the host or a misbehaving engine must answer the
+                // request with an error, not silently close the channel and
+                // leave the UI waiting for a scramble forever.
+                let mut engine =
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        DefaultEngine::new(&seed)
+                    })) {
+                        Ok(engine) => engine,
+                        Err(_) => Err("the scramble engine panicked during start-up".into()),
+                    };
                 while let Ok(message) = job_rx.recv() {
                     let job = match message {
                         Message::Job(job) => job,
@@ -71,12 +80,23 @@ impl ScrambleWorker {
                         &job.type_id
                     };
                     let result = match &mut engine {
-                        Ok(engine) => engine.generate(
-                            generator,
-                            job.length,
-                            &job.pre_scramble,
-                            job.with_image,
-                        ),
+                        Ok(active) => {
+                            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                active.generate(
+                                    generator,
+                                    job.length,
+                                    &job.pre_scramble,
+                                    job.with_image,
+                                )
+                            })) {
+                                Ok(result) => result,
+                                Err(_) => {
+                                    let error = "the scramble engine panicked".to_string();
+                                    engine = Err(error.clone());
+                                    Err(error)
+                                }
+                            }
+                        }
                         Err(error) => Err(error.clone()),
                     };
                     let answer = JobResult {
@@ -100,8 +120,9 @@ impl ScrambleWorker {
     }
 
     /// Queue a job; the answer arrives on [`ScrambleWorker::results`].
-    pub fn submit(&self, job: Job) {
-        let _ = self.jobs.send(Message::Job(job));
+    /// Returns `false` when the worker thread has already stopped.
+    pub fn submit(&self, job: Job) -> bool {
+        self.jobs.send(Message::Job(job)).is_ok()
     }
 
     /// The channel of finished jobs. Clone it for the main-loop future.
@@ -121,7 +142,10 @@ impl ScrambleWorker {
 
 impl Drop for ScrambleWorker {
     fn drop(&mut self) {
-        self.shutdown();
+        // Ask the thread to stop, but do not join on the UI thread: dropping
+        // the worker while a slow 4x4 scramble is running must not freeze the
+        // closing window. `shutdown` remains the explicit bounded wait.
+        let _ = self.jobs.send(Message::Shutdown);
     }
 }
 
@@ -183,5 +207,13 @@ mod tests {
         let results = worker.results();
         worker.shutdown();
         assert!(results.recv_blocking().is_err());
+        assert!(!worker.submit(Job {
+            seq: 9,
+            type_id: "333".into(),
+            length: 0,
+            pre_scramble: String::new(),
+            with_image: false,
+            fast: false,
+        }));
     }
 }
