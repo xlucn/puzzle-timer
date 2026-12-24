@@ -24,7 +24,7 @@ license=('GPL-3.0-or-later')
 # at a couple of megabytes and makes this the one heavy dependency.
 depends=('gtk4' 'libadwaita' 'webkitgtk-6.0')
 # rust provides cargo and gettext compiles the catalogs during `cargo build`.
-makedepends=('rust' 'pkgconf' 'meson' 'git' 'gettext')
+makedepends=('rust' 'pkgconf' 'meson' 'ninja' 'git' 'gettext')
 provides=('puzzle-timer')
 conflicts=('puzzle-timer')
 source=("$pkgname::git+$url.git#branch=main")
@@ -36,9 +36,12 @@ pkgver() {
   # number (`vercmp v0.4.0 0.4.0` is -1), so it is dropped before the
   # `<tag>.r<count>.g<hash>` form is built. `--tags` keeps a lightweight tag
   # working; the fallback covers a clone with no tags at all.
-  git describe --long --tags 2>/dev/null |
-    sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g' ||
+  local described
+  if described=$(git describe --long --tags 2>/dev/null); then
+    printf '%s\n' "$described" | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  else
     printf 'r%s.%s\n' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  fi
 }
 
 build() {
