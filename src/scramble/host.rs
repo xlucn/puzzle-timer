@@ -47,7 +47,29 @@ pub struct Payload {
     pub image: Option<String>,
 }
 
-/// JSON string literals are valid JavaScript string literals, quotes and all.
+/// JSON string literals are valid JavaScript string literals, quotes and all,
+/// except that ES5 script text treats raw U+2028 and U+2029 as line breaks.
+/// Escape them so preferences or seeds cannot break out of the literal.
 pub(super) fn json_string(text: &str) -> String {
-    serde_json::to_string(text).expect("strings are JSON-serialisable")
+    let encoded = serde_json::to_string(text).expect("strings are JSON-serialisable");
+    if encoded.contains(['\u{2028}', '\u{2029}']) {
+        encoded
+            .replace('\u{2028}', "\\u2028")
+            .replace('\u{2029}', "\\u2029")
+    } else {
+        encoded
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_javascript_line_separators() {
+        let encoded = json_string("a\u{2028}b\u{2029}c\"d");
+        assert_eq!(encoded, "\"a\\u2028b\\u2029c\\\"d\"");
+        assert!(!encoded.contains('\u{2028}'));
+        assert!(!encoded.contains('\u{2029}'));
+    }
 }
