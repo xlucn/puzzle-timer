@@ -10,7 +10,7 @@ distilled from [PLAN.md](./PLAN.md), which remains the historical record
 |---|---|
 | `gtk4-rs` + `libadwaita` | Native Adwaita UI in Rust; no web stack and no runtime script host |
 | `cstimer_module`, vendored and embedded | Official csTimer bundle: 206 WCA-legal scramble types + SVG images, pure JS, GPL-3.0 |
-| JavaScriptCore 6 | Runs the bundle from the system library, so the executable stays small; V8 is the documented alternative |
+| JavaScriptCore 6 | Runs the bundle from the system library, so the executable stays small; V8 is the Windows default and Chakra is the Windows lite alternative |
 | One scramble thread | One 4×4 WCA scramble takes about a second — it must never run on the UI thread |
 | `cargo test` over pure core modules | The timer state machine and the statistics math are testable without a display server |
 | `Meson` around Cargo | Installs the binary, the desktop file and the icons; Cargo keeps the dependencies, the features and the version |
@@ -41,14 +41,19 @@ src/
 │   └── json_number.rs   numbers written the way v0.3.0 wrote them
 ├── scramble/
 │   ├── mod.rs           ScrambleEngine trait and the engine this build uses
-│   ├── jsc.rs           the JavaScriptCore C API host and the bundle's shim
+│   ├── host.rs          shared Node-ish shim, vendored bundle and JSON payload
+│   ├── jsc.rs           JavaScriptCore C API host (Linux default)
+│   ├── v8_engine.rs     V8 host (Windows default)
+│   ├── chakra.rs        JsRT/Chakra host (Windows lite build)
 │   └── worker.rs        the thread that owns the context, jobs in and results out
 ├── platform/            OS and IO only
 │   ├── store.rs         atomic JSON persistence in the XDG data dir
 │   ├── random.rs        CSPRNG seeding
 │   ├── audio.rs         inspection beeps — pre-rendered pulses, fire-and-forget
+│   ├── stackmat.rs      audio capture and source listing for external timers
 │   ├── transfer.rs      read/write of the file picked in a Gtk.FileDialog
 │   ├── date.rs          locale-aware dates through GLib
+│   ├── i18n.rs          gettext catalog installation and language selection
 │   └── meta.rs          version/license/URLs from Cargo.toml, changelog embedded
 ├── locales/
 │   └── en.rs            the English msgid table: every user-visible string
@@ -92,11 +97,10 @@ breaking:
   scramble is generated while the user solves, so it is ready the instant they
   finish; the feed is a pure state machine (`core/scramble_feed.rs`).
 - **The engine is replaceable.** `ScrambleEngine` in `src/scramble/mod.rs`
-  names the two operations the app needs (seed, generate); the default
-  implementation is the JavaScriptCore host. A V8 build would alias its own
-  type there and change nothing in `core/` or `ui/`. JSC is the default because
-  it links the system library and keeps the binary small; V8 is the choice
-  when a self-contained engine is worth the heavier dependency.
+  names the two operations the app needs (seed, generate). JSC is the Linux
+  default because it links the system library and keeps the binary small; V8
+  is the Windows default and Chakra is the Windows lite build. The choice
+  stays inside `src/scramble/` and changes nothing in `core/` or `ui/`.
 - **The vendored bundle is evaluated, never ported.** The host shim provides
   the Node-ish globals the bundle expects, plus csTimer's
   `SCRAMBLE_NOOBST`/`SCRAMBLE_NOOBSS` tables. A scramble and its diagram are
@@ -105,7 +109,8 @@ breaking:
 - **Native adaptive layout — not a copy of the csTimer webpage.** The window
   uses `Adw.OverlaySplitView` (solve list as a sidebar that becomes a drawer
   on narrow windows), `Adw.Dialog`/`Adw.PreferencesDialog` for secondary UI,
-  `Adw.ToastOverlay` for undo, and `Adw.StatusPage` for empty states.
+  `Adw.ToastOverlay` for undo and notices, and `Adw.StatusPage` for empty
+  states.
   Every size rule lives in `core/layout.rs` as pure functions; `src/ui/` only
   measures and applies. The readout, the scramble text, the scramble slot and
   the diagram box are continuous functions of the window — no size tiers — and
@@ -126,14 +131,16 @@ breaking:
   pinned box, so resizing never re-parses a picture.
 - **`Gtk.ColumnView`, not `Gtk.ListBox`.** A session can hold thousands of
   solves; ColumnView is virtualized and only builds the rows on screen. The
-  model is a list of solve *ids*, and cells read their text from the session
-  in `bind`, so a delete (and its undo) can never point at the wrong row.
+  model is a list of solve *ids*, and each row's display text is computed once
+  per rebuild, so a delete (and its undo) can never point at the wrong row.
 - **One JSON file per session, atomic writes.** Sessions live under the XDG
   data dir; each write goes to a temp file and is renamed into place,
   debounced, with `flush()` on quit. Unreadable files are quarantined, never
-  overwritten. Files keep the exact v0.3.0 shape, down to key order and
-  numbers without a fractional part, so an existing data directory is read as
-  it was written.
+  overwritten, and files that cannot be moved aside stay protected from later
+  saves. Failed writes keep their queued data for retry, log the path and
+  error, and raise a save-failure toast. Files keep the exact v0.3.0 shape,
+  down to key order and numbers without a fractional part, so an existing data
+  directory is read as it was written.
 - **Deletions are always undoable.** Removal is two-phase (`remove()` records
   the index, `restore()` puts it back), surfaced as one undo toast per batch.
   There is deliberately no `Ctrl+Z` — a shortcut that deletes a record is not
@@ -158,6 +165,16 @@ breaking:
   no modifier, so the list carries no touch gesture of its own. Deletion has no
   gesture either: a swipe gives no visible hint that it exists, so it stays on
   the footer's Delete button.
+- **External timers are audio input, not serial.** `core/stackmat.rs` decodes
+  the 1200-baud stream from mono PCM; `platform/stackmat.rs` lists capture
+  sources, starts a recorder and tears it down on drop. Keyboard, mouse and
+  touch controls stay active until a valid packet is decoded. After three
+  seconds without a packet the app falls back to local controls with a
+  no-signal toast, and resumes external mode when packets return while the
+  local timer is idle or stopped. A running external solve is abandoned if
+  capture stops, while a stopped result stays visible. The recorder is stopped
+  when the window closes or quits. Windows capture and USB-audio adapters are
+  not supported.
 - **One version, one place.** The app version comes from `Cargo.toml` via
   `env!("CARGO_PKG_VERSION")`, never a literal. The About dialog parses its
   release notes from the embedded `CHANGELOG.md`.

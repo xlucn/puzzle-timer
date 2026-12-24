@@ -24,22 +24,28 @@ the computer's 3.5 mm input.
 4. Turn on **Stackmat timer**.
 5. Open **Input source** and choose the input the timer is connected to.
 
-The hint under the timer should say **Start on your timer — no inspection**
-once Stackmat is detected.
+Until Stackmat is detected, keyboard, mouse and touch controls work as usual.
+The hint under the timer shows **Start on your timer — no inspection** once a
+timer is detected.
 
 ## Using the external timer
 
 - Start and stop the solve on the timer. Keyboard, mouse and touch start/stop
-  are ignored while external timer mode is on.
-- WCA inspection is disabled.
+  are ignored while external timer mode is active.
+- If no valid timer is detected for three seconds, the app falls back to keyboard,
+  mouse and touch controls and shows **No timer signal — check the timer is on
+  and try another input source**. When a timer is connected and the local timer is
+  idle or stopped, external timer mode resumes.
+- WCA inspection is disabled while external timer mode is active.
 - Reset the timer to clear the result and return the app to idle.
 - If you change the input source while capturing, the app restarts capture on
-  the new source.
+  the new source and stays on local controls until the new source sends a
+  packet.
 
 ## Troubleshooting
 
-If the hint shows **No timer signal — check the timer is on and try another
-input source**, the app has not received a valid packet for three seconds.
+If the app shows the **No timer signal** message or returns to keyboard
+controls, it has not received a valid packet for three seconds.
 
 - Check that the timer is on and awake. It powers off after ten minutes
   without use.

@@ -1475,22 +1475,24 @@ is reviewed with the code and copied to the AUR repository at submission. The
 AUR's own `.SRCINFO` is generated when it is needed
 (`makepkg --printsrcinfo > .SRCINFO`) and deliberately not tracked here.
 
-- `source=("$pkgname::git+$url.git#branch=main")`; `pkgver()` turns
-  `git describe --long --tags` into `<tag>.r<count>.g<hash>` — the usual VCS
-  form — and strips the tag's leading `v`, because pacman sorts
+- `source=("$pkgname::git+$url.git#branch=main")`; `pkgver()` reads the
+  version from `Cargo.toml` and describes only its `v<version>` tag, matching
+  the CI version job: the rolling `snapshot` release also creates a tag and
+  must not be picked. It turns the result into `<tag>.r<count>.g<hash>` — the
+  usual VCS form — and strips the tag's leading `v`, because pacman sorts
   `v0.4.0.r14.g2526067` *below* `0.4.0` (`vercmp` gives -1) and an AUR helper
   would then keep offering the same build as an update. The `r<count>` keeps
   every commit sorting above the one before; the fallback covers a clone with
-  no tags.
+  no matching tag.
 - `depends=('gtk4' 'libadwaita' 'webkitgtk-6.0')` — the last one provides
   `libjavascriptcoregtk-6.0`. That is the price of embedding the scramble
   engine without shipping V8: **measured 138.6 MiB installed** on top of
   gtk4's 54.0 MiB and libadwaita's 5.3 MiB, so a GNOME box already has it
   (Epiphany, Help) and a bare one pays it once. A V8 static build stays the
   alternative if that trade is ever wrong.
-- `makedepends=('rust' 'pkgconf' 'meson' 'git' 'gettext')`: `rust` brings
-  cargo, `git` is what a VCS source needs, and gettext compiles the catalogs
-  during `cargo build`.
+- `makedepends=('rust' 'pkgconf' 'meson' 'ninja' 'git' 'gettext')`: `rust`
+  brings cargo, `git` is what a VCS source needs, `ninja` runs Meson's build
+  command directly, and gettext compiles the catalogs during `cargo build`.
 - `build()`/`package()` are `meson setup --buildtype=release --prefix=/usr` +
   `meson compile` + `DESTDIR="$pkgdir" meson install -C build`. Meson owns
   every path the package installs — binary, desktop entry, all three icon
@@ -2124,6 +2126,19 @@ still works, and lowering gain is optional.
   exact displayed time. The Flatpak test data was restored afterwards.
 - Windows capture is not added; USB-audio adapters stay unsupported. M19 is on
   hold.
+
+**Follow-up (2026-12-25):**
+
+- Stackmat mode now keeps keyboard, mouse and touch controls active until a
+  valid packet is decoded. After three seconds of silence it falls back to
+  local controls with a no-signal toast, and re-engages external mode when
+  packets resume while the local timer is idle or stopped. Capture-start
+  errors and capture stops also leave local controls usable; a running
+  external solve is abandoned while a stopped result stays visible. The
+  recorder is stopped on window close and Quit.
+- Saving data now returns failure status from the store. Failed session,
+  index and preference writes raise the new save-failure toast, log the
+  operation, path and OS error, and keep queued session data for retry.
 
 ### After M18 — ideas held for the port's exit
 

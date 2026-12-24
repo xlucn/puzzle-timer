@@ -35,7 +35,7 @@ Here is what is done by me, at the current stage:
 
 - **Adaptive layout**: Designed to fit portrait and landscape windows of desktop and mobile devices.
 - **Timer**: Start and stop with keyboard, mouse or touch screen.
-- **Stackmat**: Stackmat-compatible timers through a 3.5 mm audio input ([setup guide](docs/external-timer.md)).
+- **Stackmat**: Stackmat-compatible timers through audio input, ([setup guide](docs/external-timer.md)).
 - **Inspection**: WCA compliant 15-second inspection.
 - **Scrambles**: 200+ puzzle types supported by [csTimer](https://cstimer.net) (Thanks!),
   including WCA puzzles:
@@ -76,10 +76,10 @@ yay -S puzzle-timer-git
 #### Nightly builds
 
 GitHub Actions publishes nightly builds for
-- x86_64 Linux (glibc)
-- aarch64 Linux (glibc)
+- x86_64 Linux (glibc), binary and Flatpak
+- aarch64 Linux (glibc), binary and Flatpak
 - aarch64 Linux (musl)
-- x86_64 Windows (MSVC)
+- x86_64 Windows (MSVC), two version with different js engines.
 
 ### Build from source
 

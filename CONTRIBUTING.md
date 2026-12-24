@@ -14,6 +14,7 @@ once without them.
 | [DESIGN.md](./DESIGN.md) | The current architecture and the decisions behind it |
 | [PLAN.md](./PLAN.md) | The historical record: milestones, decisions, measurements |
 | [AGENTS.md](./AGENTS.md) | The full rule set the AI agents follow — **these apply to human contributors too** |
+| [docs/external-timer.md](./docs/external-timer.md) | Stackmat external-timer setup and troubleshooting |
 | [tools/README.md](./tools/README.md) | The scripted UI-verification harness and its traps |
 
 This file does not duplicate the rules; it points at them. When a rule and
@@ -41,9 +42,10 @@ reasoning behind each.
 - **Statistics rules may be ported from csTimer's GPL source — the math, not
   the DOM.** The same applies to its data-file format and its chart math.
   Attribute csTimer and `cstimer_module` in the About dialog.
-- **Every user-visible string goes through the typed catalogs** in
-  `src/locales/`. `en` is the source of truth and the other locales are
-  exhaustive, so a missing key is a compile error, not a raw key on screen.
+- **Every user-visible string goes through gettext over one English table.**
+  `src/locales/en.rs` holds the msgids, `po/*.po` translate them, and
+  `tests/i18n_catalogs.rs` fails when a translation is missing or loses a
+  placeholder. gettext's English fallback must not be the safety net.
 - **User-visible prose is written by hand.** Agents may draft it, but the
   change stays uncommitted until a human has edited and approved it. See
   below.

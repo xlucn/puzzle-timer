@@ -151,7 +151,7 @@ lives under `~/.var/app/io.github.xlucn.PuzzleTimer`.
 ## Tests and checks
 
 ```sh
-cargo test                              # the pure core: no display needed
+cargo test                              # unit and integration tests, no display needed
 cargo fmt --all -- --check              # formatting
 cargo clippy --all-targets -- -D warnings
 ```

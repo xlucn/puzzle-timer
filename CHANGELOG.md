@@ -7,10 +7,51 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+This release adds support for Stackmat-like timers, and fixes a number of issues.
+
 ### Added
 
 - Nightly builds include an aarch64 Linux tarball for musl-based systems.
 - Support for Stackmat-compatible external timers through an audio input.
+- A notice when data cannot be saved, with details written to the log.
+
+### Changed
+
+- Stackmat timer mode falls back to keyboard, mouse and touch controls when no
+  timer signal is detected, and resumes when packets return while idle.
+- The app icon artwork has been updated.
+
+### Fixed
+
+Note: These fixes are detected and applied automatically by the AI agents during
+a big sweep of the codebase. I have not discovered or tested all of them.
+
+- Unreadable session, index and settings files are preserved instead of being
+  overwritten by a later save.
+- Failed saves keep queued data for retry instead of dropping it.
+- Deleted solves return to their original session and order after switching
+  sessions.
+- Space and Escape inside dialogs no longer control the timer.
+- Losing window focus during a hold cancels it instead of leaving the timer
+  armed.
+- Touch cancellation abandons a hold instead of starting a solve.
+- Scramble text and statistics details containing markup characters display
+  literally.
+- Imported sessions are saved immediately, and malformed imported dates are
+  skipped.
+- Trend charts leave gaps at DNFs instead of joining across them.
+- Future-dated solves no longer affect current activity or streaks, and
+  unusually large times no longer freeze charts.
+- Session lists and statistics stay responsive on large sessions.
+- Inspection sound cues follow the sound preference.
+- A running external solve is abandoned when capture stops, while a stopped
+  result stays visible.
+- The external timer recorder stops when the app closes or quits.
+- Scramble engine errors are reported instead of leaving a scramble pending.
+- The Windows lite build finds `chakra.dll` from the Windows system directory.
+- The AUR package version ignores the rolling snapshot tag, and the recipe
+  declares `ninja`.
+- Meson install works from source or build paths containing spaces.
 
 ## [0.5.0] — 2026-12-12
 
