@@ -115,8 +115,10 @@ desktop-database caches stay behind — they belong to the whole system, not to
 this app.
 
 Your solves, sessions and preferences are in `~/.local/share/puzzle-timer`
-(`$XDG_DATA_HOME/puzzle-timer`) and are left alone on purpose. Remove that
-directory only when you want the data gone too.
+(`$XDG_DATA_HOME/puzzle-timer`) on Linux,
+`~/Library/Application Support/puzzle-timer` on macOS, and
+`%LOCALAPPDATA%\puzzle-timer` on Windows. They are left alone on purpose;
+remove that directory only when you want the data gone too.
 
 ## Flatpak
 

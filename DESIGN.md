@@ -133,11 +133,11 @@ breaking:
   solves; ColumnView is virtualized and only builds the rows on screen. The
   model is a list of solve *ids*, and each row's display text is computed once
   per rebuild, so a delete (and its undo) can never point at the wrong row.
-- **One JSON file per session, atomic writes.** Sessions live under the XDG
-  data dir; each write goes to a temp file and is renamed into place,
-  debounced, with `flush()` on quit. Unreadable files are quarantined, never
-  overwritten, and files that cannot be moved aside stay protected from later
-  saves. Failed writes keep their queued data for retry, log the path and
+- **One JSON file per session, atomic writes.** Sessions live under the
+  platform's user-data dir; each write goes to a temp file and is renamed into
+  place, debounced, with `flush()` on quit. Unreadable files are quarantined,
+  never overwritten, and files that cannot be moved aside stay protected from
+  later saves. Failed writes keep their queued data for retry, log the path and
   error, and raise a save-failure toast. Files keep the exact v0.3.0 shape,
   down to key order and numbers without a fractional part, so an existing data
   directory is read as it was written.

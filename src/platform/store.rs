@@ -1,16 +1,17 @@
 //! Persistence for sessions and their solves.
 //!
 //! The OS/IO layer (invariant 2): `std::fs` and the XDG environment live here,
-//! never in `core`. The XDG data directory is read from `XDG_DATA_HOME` when it
-//! is absolute (per the spec a relative value is ignored), otherwise
-//! `~/.local/share`.
+//! never in `core`. On Linux the data directory is read from `XDG_DATA_HOME`
+//! when it is absolute (per the spec a relative value is ignored), otherwise
+//! `~/.local/share`. macOS uses `~/Library/Application Support` and Windows
+//! `%LOCALAPPDATA%`, each followed by `puzzle-timer/`.
 //!
 //! Layout:
 //!
 //! ```text
-//!   ~/.local/share/puzzle-timer/prefs.json               app settings
-//!   ~/.local/share/puzzle-timer/sessions/_index.json     which sessions exist + which is active
-//!   ~/.local/share/puzzle-timer/sessions/default.json    one file of solves per session
+//!   <data home>/puzzle-timer/prefs.json               app settings
+//!   <data home>/puzzle-timer/sessions/_index.json     which sessions exist + which is active
+//!   <data home>/puzzle-timer/sessions/default.json    one file of solves per session
 //! ```
 //!
 //! The index is the source of truth for names and the active session; each
@@ -758,6 +759,13 @@ fn data_home() -> PathBuf {
     if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
         return PathBuf::from(local_app_data);
     }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support");
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(home) = std::env::var_os("HOME") {
         return PathBuf::from(home).join(".local").join("share");
     }
