@@ -29,7 +29,17 @@
         {
           "type": "dir",
           "path": "../..",
-          "skip": [".git", "builddir", "target", ".flatpak-builder"]
+          "skip": [
+            ".git",
+            "build",
+            "builddir",
+            "dist",
+            "target",
+            "vala/builddir",
+            "vala/builddir-release",
+            "tools/rust-embed/target",
+            ".flatpak-builder"
+          ]
         }
       ]
     }
