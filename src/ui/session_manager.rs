@@ -22,8 +22,9 @@ use super::{App, AppSlot, with_app};
 /// row's own card keeps its shape while the pointer moves down the list.
 const DROP_TARGET_CLASS: &str = "session-drop-target";
 
-/// The dialog's own rebuild, filled in after the closure exists.
-type RebuildSlot = Rc<std::cell::RefCell<Option<Rc<dyn Fn()>>>>;
+/// The dialog's own rebuild, filled in after the closure exists. Weak, so the
+/// rebuild closure does not keep itself and the dialog's rows alive forever.
+type RebuildSlot = Rc<std::cell::RefCell<Option<std::rc::Weak<dyn Fn()>>>>;
 
 /// Open the manager, or close it when it is already up — the button and
 /// Ctrl+M are the same toggle.
@@ -64,16 +65,16 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         let rows = Rc::clone(&rows);
         let slot = app.slot.clone();
         Rc::new(move || {
-            let Some(render) = holder.borrow().clone() else {
+            let Some(render) = holder.borrow().as_ref().and_then(std::rc::Weak::upgrade) else {
                 return;
             };
             for row in rows.borrow_mut().drain(..) {
                 group.remove(&row);
             }
-            fill(&group, &rows, &slot, &render);
+            fill(&group, &rows, &slot, &Rc::downgrade(&render));
         })
     };
-    *holder.borrow_mut() = Some(Rc::clone(&render));
+    *holder.borrow_mut() = Some(Rc::downgrade(&render));
 
     render();
 
@@ -102,8 +103,12 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         let holder = Rc::clone(&holder);
         let alive = Rc::clone(&alive);
         let queued = Rc::clone(&queued);
+        // Keeps the recursive render closure alive while the dialog is open;
+        // the rebuild slot itself only holds a weak reference.
+        let render = Rc::clone(&render);
         app.state.with_library(|library| {
             library.subscribe(move |_, _, _| {
+                let _keep_render = &render;
                 if !alive.get() || queued.replace(true) {
                     return;
                 }
@@ -113,7 +118,8 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
                 glib::idle_add_local_once(move || {
                     queued.set(false);
                     if alive.get()
-                        && let Some(render) = holder.borrow().clone()
+                        && let Some(render) =
+                            holder.borrow().as_ref().and_then(std::rc::Weak::upgrade)
                     {
                         render();
                     }
@@ -140,7 +146,12 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
 
 type Rows = Rc<std::cell::RefCell<Vec<gtk::Widget>>>;
 
-fn fill(group: &adw::PreferencesGroup, rows: &Rows, slot: &AppSlot, render: &Rc<dyn Fn()>) {
+fn fill(
+    group: &adw::PreferencesGroup,
+    rows: &Rows,
+    slot: &AppSlot,
+    render: &std::rc::Weak<dyn Fn()>,
+) {
     let Some(app) = slot.borrow().clone() else {
         return;
     };
@@ -208,7 +219,7 @@ fn fill(group: &adw::PreferencesGroup, rows: &Rows, slot: &AppSlot, render: &Rc<
             });
             let id = entry.id.clone();
             let slot = slot.clone();
-            let render = Rc::clone(render);
+            let render = std::rc::Weak::clone(render);
             let row_ = row.clone();
             let height_row = row.clone();
             target.connect_drop(move |_, value, _, y| {
@@ -234,7 +245,9 @@ fn fill(group: &adw::PreferencesGroup, rows: &Rows, slot: &AppSlot, render: &Rc<
                     to -= 1;
                 }
                 app.move_session(&dragged, to);
-                render();
+                if let Some(render) = render.upgrade() {
+                    render();
+                }
                 true
             });
             row.add_controller(target);
@@ -278,7 +291,7 @@ fn fill(group: &adw::PreferencesGroup, rows: &Rows, slot: &AppSlot, render: &Rc<
             let id = entry.id.clone();
             let name = entry.name.clone();
             let slot = slot.clone();
-            let render = Rc::clone(render);
+            let render = std::rc::Weak::clone(render);
             remove.connect_clicked(move |_| {
                 let Some(app) = slot.borrow().clone() else {
                     return;
@@ -286,10 +299,12 @@ fn fill(group: &adw::PreferencesGroup, rows: &Rows, slot: &AppSlot, render: &Rc<
                 let solve_count = app.state.session(&id).borrow().len();
                 let slot = slot.clone();
                 let id = id.clone();
-                let render = Rc::clone(&render);
+                let render = std::rc::Weak::clone(&render);
                 confirm_delete(&app.window, &name, solve_count, move || {
                     with_app(&slot, |app| app.apply_delete_session(&id));
-                    render();
+                    if let Some(render) = render.upgrade() {
+                        render();
+                    }
                 });
             });
         }
