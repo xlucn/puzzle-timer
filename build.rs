@@ -20,11 +20,20 @@ fn main() {
 /// `platform::i18n` reads when the app was not installed by Meson.
 fn compile_catalogs(out_dir: &Path) {
     println!("cargo:rerun-if-changed=po/LINGUAS");
+    let locale_root = out_dir.join("locale");
+    // Drop catalogs for languages that were removed from po/LINGUAS; Cargo
+    // reuses OUT_DIR between builds, and a stale .mo would still be shipped
+    // or picked up by a local `cargo run`.
+    match std::fs::remove_dir_all(&locale_root) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("could not clear {}: {error}", locale_root.display()),
+    }
     for language in languages() {
         let source = format!("po/{language}.po");
         println!("cargo:rerun-if-changed={source}");
 
-        let directory = out_dir.join("locale").join(&language).join("LC_MESSAGES");
+        let directory = locale_root.join(&language).join("LC_MESSAGES");
         std::fs::create_dir_all(&directory).expect("could not create the locale directory");
 
         let status = Command::new("msgfmt")
