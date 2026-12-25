@@ -76,6 +76,8 @@ jobs:
           echo "Cargo.toml says $version; artifacts are named puzzle-timer-$label$suffix-*"
 
   tarball:
+    # Temporarily disabled while the macOS builds are validated.
+    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -125,6 +127,8 @@ jobs:
   # exactly like the glibc tarball links Ubuntu's. The container runs on the
   # native arm64 runner; nothing is cross-compiled.
   musl:
+    # Temporarily disabled while the macOS builds are validated.
+    if: ${{ false }}
     needs: version
     runs-on: ubuntu-26.04-arm
     steps:
@@ -165,6 +169,8 @@ jobs:
           path: puzzle-timer-*-linux-aarch64-musl.tar.gz
 
   flatpak:
+    # Temporarily disabled while the macOS builds are validated.
+    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -296,6 +302,8 @@ jobs:
   # fraction of the size but pays a lazy-JIT spike on the first use of a type
   # (RUST-PORT.md §11).
   windows:
+    # Temporarily disabled while the macOS builds are validated.
+    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -530,8 +538,9 @@ jobs:
   # for their files; a pull request still builds but must not touch it, and a
   # version tag goes to `release` instead.
   publish:
+    # Temporarily disabled while the macOS builds are validated.
+    if: ${{ false && github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
     needs: [version, tarball, musl, flatpak, macos, windows]
-    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write # create and replace the release
@@ -600,8 +609,9 @@ jobs:
   # A `v*` tag: the same files, named after the version, with that version's
   # CHANGELOG section as the notes.
   release:
+    # Temporarily disabled while the macOS builds are validated.
+    if: ${{ false && startsWith(github.ref, 'refs/tags/v') }}
     needs: [version, tarball, musl, flatpak, macos, windows]
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
