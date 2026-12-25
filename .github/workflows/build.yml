@@ -75,8 +75,6 @@ jobs:
           echo "Cargo.toml says $version; artifacts are named puzzle-timer-$label$suffix-*"
 
   tarball:
-    # Temporarily disabled while the macOS build is validated.
-    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -126,8 +124,6 @@ jobs:
   # exactly like the glibc tarball links Ubuntu's. The container runs on the
   # native arm64 runner; nothing is cross-compiled.
   musl:
-    # Temporarily disabled while the macOS build is validated.
-    if: ${{ false }}
     needs: version
     runs-on: ubuntu-26.04-arm
     steps:
@@ -168,8 +164,6 @@ jobs:
           path: puzzle-timer-*-linux-aarch64-musl.tar.gz
 
   flatpak:
-    # Temporarily disabled while the macOS build is validated.
-    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -225,7 +219,7 @@ jobs:
 
       - name: Install the build dependencies
         run: |
-          brew install gtk4 libadwaita meson desktop-file-utils gettext pkgconf
+          brew install gtk4 libadwaita adwaita-icon-theme meson desktop-file-utils gettext pkgconf dylibbundler
           echo "$(brew --prefix gettext)/bin" >> "$GITHUB_PATH"
           echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig" >> "$GITHUB_ENV"
           export PATH="$(brew --prefix gettext)/bin:$PATH"
@@ -253,11 +247,15 @@ jobs:
           meson setup builddir --buildtype=release --prefix=/usr/local
           DESTDIR="$PWD/stage/puzzle-timer" meson install -C builddir
           tar -C stage -czf "puzzle-timer-$label$suffix-macos-arm64.tar.gz" puzzle-timer
+          sh packaging/macos/bundle.sh "$label" "$suffix" \
+            "$PWD/stage/puzzle-timer/usr/local" "$PWD" arm64
 
       - uses: actions/upload-artifact@v7
         with:
           name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-macos-arm64
-          path: puzzle-timer-*-macos-arm64.tar.gz
+          path: |
+            puzzle-timer-*-macos-arm64.tar.gz
+            puzzle-timer-*-macos-arm64.dmg
           if-no-files-found: error
 
   # Two engines, two artifacts. V8 is the default and carries the engine in the
@@ -265,8 +263,6 @@ jobs:
   # fraction of the size but pays a lazy-JIT spike on the first use of a type
   # (RUST-PORT.md §11).
   windows:
-    # Temporarily disabled while the macOS build is validated.
-    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -361,6 +357,12 @@ jobs:
           }
           cargo build --locked --release --target x86_64-pc-windows-msvc --features ${{ matrix.features }} --bin puzzle-timer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install Inno Setup' }
 
       - name: Build and package the portable Windows bundle
         shell: pwsh
@@ -467,20 +469,36 @@ jobs:
             Pop-Location
           }
 
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not found' }
+          $innoArgs = @(
+            "/DAppVersion=$label",
+            "/DAppVersionNumeric=${{ needs.version.outputs.version }}",
+            "/DSourceDir=$stage",
+            "/DOutputDir=$PWD",
+            "/DOutputBaseFilename=puzzle-timer-$label$suffix-${{ matrix.suffix }}-setup",
+            "/DIconFile=$(Join-Path $PWD 'packaging\windows\puzzle-timer.ico')"
+          )
+          if ('${{ matrix.engine }}' -eq 'chakra') {
+            $innoArgs += '/DLite=1'
+          }
+          & $iscc @innoArgs 'packaging\windows\installer.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup could not create the installer' }
+
       - uses: actions/upload-artifact@v7
         with:
           name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-${{ matrix.suffix }}
           path: |
             puzzle-timer-*-${{ matrix.suffix }}.zip
+            puzzle-timer-*-${{ matrix.suffix }}-setup.exe
           if-no-files-found: error
 
   # The rolling pre-release. Every build job must finish first, so this waits
   # for their files; a pull request still builds but must not touch it, and a
   # version tag goes to `release` instead.
   publish:
-    # Temporarily disabled while the macOS build is validated.
-    if: ${{ false && github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
     needs: [version, tarball, musl, flatpak, macos, windows]
+    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write # create and replace the release
@@ -510,8 +528,11 @@ jobs:
           done
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer$suffix-linux-aarch64-musl.tar.gz"
           mv "dist/puzzle-timer-$label$suffix-macos-arm64.tar.gz" "out/puzzle-timer$suffix-macos-arm64.tar.gz"
+          mv "dist/puzzle-timer-$label$suffix-macos-arm64.dmg" "out/puzzle-timer$suffix-macos-arm64.dmg"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer$suffix-windows-x86_64.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer$suffix-windows-x86_64-lite.zip"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer$suffix-windows-x86_64-setup.exe"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite-setup.exe" "out/puzzle-timer$suffix-windows-x86_64-lite-setup.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
 
           {
@@ -523,8 +544,11 @@ jobs:
             echo "- \`puzzle-timer$suffix-linux-aarch64-musl.tar.gz\` — the same files built on Alpine Linux (musl) for aarch64"
             echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
             echo "- \`puzzle-timer$suffix-macos-arm64.tar.gz\` — the macOS arm64 install tree under \`/usr/local\`; requires Homebrew GTK 4 and libadwaita"
+            echo "- \`puzzle-timer$suffix-macos-arm64.dmg\` — the self-contained macOS arm64 app bundle"
             echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; double-click \`Puzzle Timer.exe\`"
             echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
+            echo "- \`puzzle-timer$suffix-windows-x86_64-setup.exe\` — the Windows x86_64 installer"
+            echo "- \`puzzle-timer$suffix-windows-x86_64-lite-setup.exe\` — the Windows x86_64 lite installer"
             echo
             echo "A development build, not a release: it may be broken and carries no changelog."
           } > notes.md
@@ -541,9 +565,8 @@ jobs:
   # A `v*` tag: the same files, named after the version, with that version's
   # CHANGELOG section as the notes.
   release:
-    # Temporarily disabled while the macOS build is validated.
-    if: ${{ false && startsWith(github.ref, 'refs/tags/v') }}
     needs: [version, tarball, musl, flatpak, macos, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -589,8 +612,11 @@ jobs:
           done
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer-$version-linux-aarch64-musl.tar.gz"
           mv "dist/puzzle-timer-$label$suffix-macos-arm64.tar.gz" "out/puzzle-timer-$version-macos-arm64.tar.gz"
+          mv "dist/puzzle-timer-$label$suffix-macos-arm64.dmg" "out/puzzle-timer-$version-macos-arm64.dmg"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer-$version-windows-x86_64.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer-$version-windows-x86_64-lite.zip"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer-$version-windows-x86_64-setup.exe"
+          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite-setup.exe" "out/puzzle-timer-$version-windows-x86_64-lite-setup.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
 
           if gh release view "$tag" >/dev/null 2>&1; then

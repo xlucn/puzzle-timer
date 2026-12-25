@@ -1,6 +1,8 @@
 pub mod audio;
 pub mod date;
 pub mod i18n;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod meta;
 pub mod random;
 pub mod stackmat;

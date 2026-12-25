@@ -25,6 +25,22 @@ const DOMAIN: &str = "puzzle-timer";
 /// `cargo run` reads. A Meson build passes the installed catalog directory, so
 /// the binary it installs finds `$prefix/share/puzzle-timer/locale` instead.
 fn locale_dir() -> PathBuf {
+    // A macOS .app bundle carries its catalogs in Contents/Resources/locale;
+    // prefer those over any build-time prefix baked into the binary.
+    #[cfg(target_os = "macos")]
+    if let Some(directory) = std::env::current_exe()
+        .ok()
+        .and_then(|executable| {
+            executable
+                .parent()
+                .and_then(|macos| macos.parent())
+                .map(|contents| contents.join("Resources").join("locale"))
+        })
+        .filter(|directory| directory.is_dir())
+    {
+        return directory;
+    }
+
     if let Some(directory) = option_env!("PUZZLE_TIMER_LOCALEDIR") {
         return PathBuf::from(directory);
     }

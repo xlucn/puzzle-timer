@@ -7,6 +7,9 @@ use libadwaita::prelude::*;
 use puzzle_timer::{platform, ui};
 
 fn main() -> glib::ExitCode {
+    #[cfg(target_os = "macos")]
+    platform::macos::configure_bundle();
+
     // GLib's date formatter and gettext consult the process locale, so adopt
     // the environment's before GTK initialises or any thread starts.
     platform::i18n::adopt_environment_locale();
