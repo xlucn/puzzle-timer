@@ -39,8 +39,20 @@ for directory in glib-2.0 libadwaita-1 icons; do
         cp -R -L "$runtime_prefix/share/$directory" "$resources/share/"
     fi
 done
-if [ -d "$runtime_prefix/share/locale/zh_CN" ]; then
-    cp -R -L "$runtime_prefix/share/locale/zh_CN" "$resources/share/locale/"
+# The Adwaita cursor theme is X11-only; macOS uses native cursors. It is
+# 19 MB on arm64 and 32 MB on x86_64. Windows drops the same directory.
+rm -rf "$resources/share/icons/Adwaita/cursors"
+# Ship only the GTK stack's Chinese catalogs; package managers merge unrelated
+# tools' .mo files (git, coreutils, iso-codes, ...) into the same directory.
+gtk_locales="$runtime_prefix/share/locale/zh_CN/LC_MESSAGES"
+if [ -d "$gtk_locales" ]; then
+    mkdir -p "$resources/share/locale/zh_CN/LC_MESSAGES"
+    for catalog in glib20 gtk40 gdk-pixbuf libadwaita fontconfig fontconfig-conf; do
+        if [ -e "$gtk_locales/$catalog.mo" ]; then
+            cp -L "$gtk_locales/$catalog.mo" \
+                "$resources/share/locale/zh_CN/LC_MESSAGES/"
+        fi
+    done
 fi
 if [ -f "$runtime_prefix/share/gtk-4.0/emoji/zh.gresource" ]; then
     mkdir -p "$resources/share/gtk-4.0/emoji"
@@ -48,13 +60,23 @@ if [ -f "$runtime_prefix/share/gtk-4.0/emoji/zh.gresource" ]; then
 fi
 
 # GdkPixbuf loaders live in Frameworks beside the dylibs, so their @loader_path
-# dependencies resolve to the bundled dylibs. The cache holds a placeholder
-# path that the launcher rewrites to the installed .app at startup.
+# dependencies resolve to the bundled dylibs. Only the SVG loader is needed for
+# the icon theme (the embedded window icon uses gdk-pixbuf's built-in PNG
+# loader); other loaders, notably HEIF on MacPorts, pull in tens of megabytes
+# of unused video/image codecs. The cache holds a placeholder path that the
+# launcher rewrites to the installed .app at startup.
 pixbuf_dir="$resources/lib/gdk-pixbuf-2.0/2.10.0"
 source_loaders="$runtime_prefix/lib/gdk-pixbuf-2.0/2.10.0/loaders"
 mkdir -p "$pixbuf_dir"
 if [ -d "$source_loaders" ]; then
-    cp "$source_loaders"/*.so "$frameworks/" 2>/dev/null || true
+    for loader in "$source_loaders"/*.so; do
+        [ -e "$loader" ] || continue
+        case "$(basename "$loader")" in
+            *pixbufloader*svg*.so|*pixbufloader*png*.so|*pixbufloader*jpeg*.so)
+                cp "$loader" "$frameworks/"
+                ;;
+        esac
+    done
 fi
 
 # App icon for the Dock and Finder.
@@ -93,16 +115,14 @@ cat > "$contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# Generate the loader cache from the package-manager loaders, then rewrite
-# their paths to the bundle placeholder. Inspecting the copied loaders would
-# fail: query-loaders is a package-manager executable, so @executable_path in
-# the copied modules would refer to its directory instead of the app bundle.
+# Generate the loader cache before dylibbundler rewrites the loaders' absolute
+# dependency paths, then rewrite the module paths to the bundle placeholder.
 if [ -x "$runtime_prefix/bin/gdk-pixbuf-query-loaders" ] && \
-        ls "$source_loaders"/*.so >/dev/null 2>&1; then
+        ls "$frameworks"/libpixbufloader*.so >/dev/null 2>&1; then
     raw_cache="$pixbuf_dir/loaders.cache.raw"
-    "$runtime_prefix/bin/gdk-pixbuf-query-loaders" "$source_loaders"/*.so \
+    "$runtime_prefix/bin/gdk-pixbuf-query-loaders" "$frameworks"/libpixbufloader*.so \
         > "$raw_cache"
-    sed -E 's#"[^"]*/loaders/([^"/]+\.so)"#"@RESOURCES@/Frameworks/\1"#g' \
+    sed -E 's#"[^"]*/Frameworks/([^"/]+\.so)"#"@RESOURCES@/Frameworks/\1"#g' \
         "$raw_cache" > "$pixbuf_dir/loaders.cache"
     rm -f "$raw_cache"
 fi
@@ -206,6 +226,13 @@ for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
                     ;;
             esac
         done
+done
+
+# Drop local symbol tables before signing. Homebrew and MacPorts ship
+# unstripped dylibs; this saves several megabytes in the DMG.
+for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
+    [ -e "$file" ] || continue
+    strip -x "$file"
 done
 
 for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
