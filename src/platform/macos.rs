@@ -28,14 +28,7 @@ pub fn configure_bundle() {
         "GSETTINGS_SCHEMA_DIR",
         resources.join("share").join("glib-2.0").join("schemas"),
     );
-    set_env(
-        "GDK_PIXBUF_MODULEDIR",
-        resources
-            .join("lib")
-            .join("gdk-pixbuf-2.0")
-            .join("2.10.0")
-            .join("loaders"),
-    );
+    set_env("GDK_PIXBUF_MODULEDIR", contents.join("Frameworks"));
 
     let data_dir = resources.join("share");
     let data_dirs: OsString = match std::env::var_os("XDG_DATA_DIRS") {

@@ -45,14 +45,14 @@ if [ -f "$runtime_prefix/share/gtk-4.0/emoji/zh.gresource" ]; then
     cp "$runtime_prefix/share/gtk-4.0/emoji/zh.gresource" "$resources/share/gtk-4.0/emoji/"
 fi
 
-# GdkPixbuf loaders are loadable modules; copy them and leave a placeholder
-# cache that the launcher rewrites to the installed .app path at startup.
+# GdkPixbuf loaders live in Frameworks beside the dylibs, so their @loader_path
+# dependencies resolve to the bundled dylibs. The cache holds a placeholder
+# path that the launcher rewrites to the installed .app at startup.
 pixbuf_dir="$resources/lib/gdk-pixbuf-2.0/2.10.0"
-loaders="$pixbuf_dir/loaders"
 source_loaders="$runtime_prefix/lib/gdk-pixbuf-2.0/2.10.0/loaders"
-mkdir -p "$loaders"
+mkdir -p "$pixbuf_dir"
 if [ -d "$source_loaders" ]; then
-    cp "$source_loaders"/*.so "$loaders/" 2>/dev/null || true
+    cp "$source_loaders"/*.so "$frameworks/" 2>/dev/null || true
 fi
 
 # App icon for the Dock and Finder.
@@ -100,33 +100,51 @@ if [ -x "$runtime_prefix/bin/gdk-pixbuf-query-loaders" ] && \
     raw_cache="$pixbuf_dir/loaders.cache.raw"
     "$runtime_prefix/bin/gdk-pixbuf-query-loaders" "$source_loaders"/*.so \
         > "$raw_cache"
-    sed -E 's#"[^"]*/loaders/([^"/]+\.so)"#"@RESOURCES@/lib/gdk-pixbuf-2.0/2.10.0/loaders/\1"#g' \
+    sed -E 's#"[^"]*/loaders/([^"/]+\.so)"#"@RESOURCES@/Frameworks/\1"#g' \
         "$raw_cache" > "$pixbuf_dir/loaders.cache"
     rm -f "$raw_cache"
 fi
 
-# Copy package-manager dylibs and rewrite their install names to the bundle.
+# Copy package-manager dylibs and rewrite their install names relative to the
+# Frameworks directory. @loader_path/ is shorter than the Homebrew/MacPorts
+# prefix, so install_name_tool never needs to grow MacPorts load commands,
+# which lack header padding. Fix the executable's paths afterwards: it lives
+# in Contents/MacOS and has header padding from build.rs.
+#
 # The trailing slash on -s matters; a missing library gets "quit" rather than
 # an interactive prompt that hangs CI forever.
-printf 'quit\n' | dylibbundler -od -b -ns \
+set -- -b -ns -of \
     -x "$macos/puzzle-timer" \
     -d "$frameworks" \
-    -p "@executable_path/../Frameworks/" \
+    -p "@loader_path/" \
     -s "$runtime_prefix/lib/" \
     -i /System/Library -i /usr/lib
-for loader in "$loaders"/*.so; do
+for loader in "$frameworks"/*.so; do
     [ -e "$loader" ] || continue
-    printf 'quit\n' | dylibbundler -b -ns -of \
-        -x "$loader" \
-        -d "$frameworks" \
-        -p "@executable_path/../Frameworks/" \
-        -s "$runtime_prefix/lib/" \
-        -i /System/Library -i /usr/lib
+    set -- "$@" -x "$loader"
+done
+printf 'quit\n' | dylibbundler "$@"
+
+otool -L "$macos/puzzle-timer" | awk 'NR > 1 { print $1 }' |
+    while read -r dep; do
+        case "$dep" in
+            @loader_path/*)
+                install_name_tool -change "$dep" \
+                    "@executable_path/../Frameworks/${dep#@loader_path/}" \
+                    "$macos/puzzle-timer"
+                ;;
+        esac
+    done
+
+for loader in "$frameworks"/*.so; do
+    [ -e "$loader" ] || continue
+    install_name_tool -id "@loader_path/$(basename "$loader")" "$loader" \
+        2>/dev/null || true
 done
 
-# Rpaths are no longer needed once every dependency points at @executable_path,
-# and dylibbundler can turn two original rpaths into the same new one, which
-# dyld rejects as a duplicate LC_RPATH.
+# Rpaths are no longer needed once every dependency points at @loader_path or
+# @executable_path, and dylibbundler can turn two original rpaths into the
+# same new one, which dyld rejects as a duplicate LC_RPATH.
 remove_rpaths() {
     file=$1
     otool -l "$file" |
@@ -142,17 +160,12 @@ remove_rpaths() {
             done
         done
 }
-for loader in "$loaders"/*.so; do
-    [ -e "$loader" ] || continue
-    install_name_tool -id "$(basename "$loader")" "$loader" 2>/dev/null || true
-    remove_rpaths "$loader"
-done
-for file in "$frameworks"/*.dylib "$macos/puzzle-timer"; do
+for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
     [ -e "$file" ] || continue
     remove_rpaths "$file"
 done
 
-for file in "$frameworks"/*.dylib "$loaders"/*.so "$macos/puzzle-timer"; do
+for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
     [ -e "$file" ] || continue
     links=$(otool -L "$file")
     if printf '%s\n' "$links" | grep -F "$runtime_prefix" >/dev/null; then
@@ -160,11 +173,37 @@ for file in "$frameworks"/*.dylib "$loaders"/*.so "$macos/puzzle-timer"; do
         printf '%s\n' "$links" >&2
         exit 1
     fi
-    if printf '%s\n' "$links" | grep -E '@(rpath|loader_path)/' >/dev/null; then
-        echo "bundle still has an unresolved library path in $file:" >&2
+    if printf '%s\n' "$links" | grep -F '@rpath/' >/dev/null; then
+        echo "bundle still has an unresolved @rpath in $file:" >&2
         printf '%s\n' "$links" >&2
         exit 1
     fi
+    if [ "$file" = "$macos/puzzle-timer" ]; then
+        if printf '%s\n' "$links" | grep -F '@loader_path/' >/dev/null; then
+            echo "executable still uses @loader_path in $file:" >&2
+            printf '%s\n' "$links" >&2
+            exit 1
+        fi
+        continue
+    fi
+    if printf '%s\n' "$links" | grep -F '@executable_path/' >/dev/null; then
+        echo "bundled library still uses @executable_path in $file:" >&2
+        printf '%s\n' "$links" >&2
+        exit 1
+    fi
+    printf '%s\n' "$links" | awk 'NR > 1 { print $1 }' |
+        while read -r dep; do
+            case "$dep" in
+                @loader_path/*)
+                    name=${dep#@loader_path/}
+                    if [ ! -e "$frameworks/$name" ]; then
+                        echo "missing bundled dependency $name for $file:" >&2
+                        printf '%s\n' "$links" >&2
+                        exit 1
+                    fi
+                    ;;
+            esac
+        done
 done
 
 find "$bundle" -type f \( -name '*.dylib' -o -name '*.so' -o -name 'puzzle-timer' \) \
