@@ -26,19 +26,21 @@ mkdir -p "$macos" "$frameworks" "$resources/share/locale"
 
 cp "$prefix/bin/puzzle-timer" "$macos/puzzle-timer"
 chmod 755 "$macos/puzzle-timer"
-cp -R "$prefix/share/icons" "$resources/"
+# Dereference package-manager symlinks: otherwise links into the Cellar point
+# at nonexistent paths inside the bundle and codesign rejects the result.
+cp -R -L "$prefix/share/icons" "$resources/"
 if [ -d "$prefix/share/puzzle-timer/locale" ]; then
-    cp -R "$prefix/share/puzzle-timer/locale" "$resources/locale"
+    cp -R -L "$prefix/share/puzzle-timer/locale" "$resources/locale"
 fi
 
 # GTK/libadwaita data is relocatable; set the bundle paths from main.rs.
 for directory in glib-2.0 libadwaita-1 icons; do
     if [ -d "$runtime_prefix/share/$directory" ]; then
-        cp -R "$runtime_prefix/share/$directory" "$resources/share/"
+        cp -R -L "$runtime_prefix/share/$directory" "$resources/share/"
     fi
 done
 if [ -d "$runtime_prefix/share/locale/zh_CN" ]; then
-    cp -R "$runtime_prefix/share/locale/zh_CN" "$resources/share/locale/"
+    cp -R -L "$runtime_prefix/share/locale/zh_CN" "$resources/share/locale/"
 fi
 if [ -f "$runtime_prefix/share/gtk-4.0/emoji/zh.gresource" ]; then
     mkdir -p "$resources/share/gtk-4.0/emoji"
@@ -206,10 +208,16 @@ for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
         done
 done
 
-find "$bundle" -type f \( -name '*.dylib' -o -name '*.so' -o -name 'puzzle-timer' \) \
-    -exec codesign --force --sign - {} \;
-codesign --force --deep --sign - "$bundle"
-codesign --verify --deep --strict "$bundle"
+for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
+    [ -e "$file" ] || continue
+    codesign --force --sign - "$file"
+done
+codesign --force --sign - "$bundle"
+codesign --verify --strict "$bundle"
+for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
+    [ -e "$file" ] || continue
+    codesign --verify --strict "$file"
+done
 
 dmg_root="$outdir/dmg-root"
 rm -rf "$dmg_root"
