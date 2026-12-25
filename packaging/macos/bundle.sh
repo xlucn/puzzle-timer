@@ -26,19 +26,29 @@ mkdir -p "$macos" "$frameworks" "$resources/share/locale"
 
 cp "$prefix/bin/puzzle-timer" "$macos/puzzle-timer"
 chmod 755 "$macos/puzzle-timer"
-# Dereference package-manager symlinks: otherwise links into the Cellar point
-# at nonexistent paths inside the bundle and codesign rejects the result.
-cp -R -L "$prefix/share/icons" "$resources/"
 if [ -d "$prefix/share/puzzle-timer/locale" ]; then
     cp -R -L "$prefix/share/puzzle-timer/locale" "$resources/locale"
 fi
 
-# GTK/libadwaita data is relocatable; set the bundle paths from main.rs.
-for directory in glib-2.0 libadwaita-1 icons; do
+# GTK/libadwaita data is relocatable; set the bundle paths from main.rs. Only
+# the compiled GSettings schemas are needed, not GLib's codegen/gdb/valgrind
+# developer files. Dereference package-manager symlinks: otherwise links into
+# the Cellar point at nonexistent paths inside the bundle and break codesign.
+for directory in libadwaita-1 icons; do
     if [ -d "$runtime_prefix/share/$directory" ]; then
         cp -R -L "$runtime_prefix/share/$directory" "$resources/share/"
     fi
 done
+if [ -d "$runtime_prefix/share/glib-2.0/schemas" ]; then
+    mkdir -p "$resources/share/glib-2.0"
+    cp -R -L "$runtime_prefix/share/glib-2.0/schemas" "$resources/share/glib-2.0/"
+fi
+# Merge the app's icons into the bundled hicolor theme, where XDG_DATA_DIRS
+# finds them, instead of keeping a second unreferenced icons directory.
+if [ -d "$prefix/share/icons/hicolor" ]; then
+    mkdir -p "$resources/share/icons/hicolor"
+    cp -R -L "$prefix/share/icons/hicolor/." "$resources/share/icons/hicolor/"
+fi
 # The Adwaita cursor theme is X11-only; macOS uses native cursors. It is
 # 19 MB on arm64 and 32 MB on x86_64. Windows drops the same directory.
 rm -rf "$resources/share/icons/Adwaita/cursors"
@@ -57,26 +67,6 @@ fi
 if [ -f "$runtime_prefix/share/gtk-4.0/emoji/zh.gresource" ]; then
     mkdir -p "$resources/share/gtk-4.0/emoji"
     cp "$runtime_prefix/share/gtk-4.0/emoji/zh.gresource" "$resources/share/gtk-4.0/emoji/"
-fi
-
-# GdkPixbuf loaders live in Frameworks beside the dylibs, so their @loader_path
-# dependencies resolve to the bundled dylibs. Only the SVG loader is needed for
-# the icon theme (the embedded window icon uses gdk-pixbuf's built-in PNG
-# loader); other loaders, notably HEIF on MacPorts, pull in tens of megabytes
-# of unused video/image codecs. The cache holds a placeholder path that the
-# launcher rewrites to the installed .app at startup.
-pixbuf_dir="$resources/lib/gdk-pixbuf-2.0/2.10.0"
-source_loaders="$runtime_prefix/lib/gdk-pixbuf-2.0/2.10.0/loaders"
-mkdir -p "$pixbuf_dir"
-if [ -d "$source_loaders" ]; then
-    for loader in "$source_loaders"/*.so; do
-        [ -e "$loader" ] || continue
-        case "$(basename "$loader")" in
-            *pixbufloader*svg*.so|*pixbufloader*png*.so|*pixbufloader*jpeg*.so)
-                cp "$loader" "$frameworks/"
-                ;;
-        esac
-    done
 fi
 
 # App icon for the Dock and Finder.
@@ -115,37 +105,24 @@ cat > "$contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# Generate the loader cache before dylibbundler rewrites the loaders' absolute
-# dependency paths, then rewrite the module paths to the bundle placeholder.
-if [ -x "$runtime_prefix/bin/gdk-pixbuf-query-loaders" ] && \
-        ls "$frameworks"/libpixbufloader*.so >/dev/null 2>&1; then
-    raw_cache="$pixbuf_dir/loaders.cache.raw"
-    "$runtime_prefix/bin/gdk-pixbuf-query-loaders" "$frameworks"/libpixbufloader*.so \
-        > "$raw_cache"
-    sed -E 's#"[^"]*/Frameworks/([^"/]+\.so)"#"@RESOURCES@/Frameworks/\1"#g' \
-        "$raw_cache" > "$pixbuf_dir/loaders.cache"
-    rm -f "$raw_cache"
-fi
-
 # Copy package-manager dylibs and rewrite their install names relative to the
 # Frameworks directory. @loader_path/ is shorter than the Homebrew/MacPorts
 # prefix, so install_name_tool never needs to grow MacPorts load commands,
 # which lack header padding. Fix the executable's paths afterwards: it lives
 # in Contents/MacOS and has header padding from build.rs.
 #
+# GTK 4.22 renders SVG itself (the app's icons and scramble diagram use
+# GtkSvg) and gdk-pixbuf has built-in PNG/JPEG loaders, so no bundled
+# gdk-pixbuf loader modules or librsvg are needed.
+#
 # The trailing slash on -s matters; a missing library gets "quit" rather than
 # an interactive prompt that hangs CI forever.
-set -- -b -ns -of \
+printf 'quit\n' | dylibbundler -b -ns -of \
     -x "$macos/puzzle-timer" \
     -d "$frameworks" \
     -p "@loader_path/" \
     -s "$runtime_prefix/lib/" \
     -i /System/Library -i /usr/lib
-for loader in "$frameworks"/*.so; do
-    [ -e "$loader" ] || continue
-    set -- "$@" -x "$loader"
-done
-printf 'quit\n' | dylibbundler "$@"
 
 otool -L "$macos/puzzle-timer" | awk 'NR > 1 { print $1 }' |
     while read -r dep; do
@@ -157,12 +134,6 @@ otool -L "$macos/puzzle-timer" | awk 'NR > 1 { print $1 }' |
                 ;;
         esac
     done
-
-for loader in "$frameworks"/*.so; do
-    [ -e "$loader" ] || continue
-    install_name_tool -id "@loader_path/$(basename "$loader")" "$loader" \
-        2>/dev/null || true
-done
 
 # Rpaths are no longer needed once every dependency points at @loader_path or
 # @executable_path, and dylibbundler can turn two original rpaths into the
@@ -182,12 +153,12 @@ remove_rpaths() {
             done
         done
 }
-for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
+for file in "$frameworks"/*.dylib "$macos/puzzle-timer"; do
     [ -e "$file" ] || continue
     remove_rpaths "$file"
 done
 
-for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
+for file in "$frameworks"/*.dylib "$macos/puzzle-timer"; do
     [ -e "$file" ] || continue
     links=$(otool -L "$file")
     if printf '%s\n' "$links" | grep -F "$runtime_prefix" >/dev/null; then
@@ -230,18 +201,18 @@ done
 
 # Drop local symbol tables before signing. Homebrew and MacPorts ship
 # unstripped dylibs; this saves several megabytes in the DMG.
-for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
+for file in "$frameworks"/*.dylib "$macos/puzzle-timer"; do
     [ -e "$file" ] || continue
     strip -x "$file"
 done
 
-for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
+for file in "$frameworks"/*.dylib "$macos/puzzle-timer"; do
     [ -e "$file" ] || continue
     codesign --force --sign - "$file"
 done
 codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
-for file in "$frameworks"/*.dylib "$frameworks"/*.so "$macos/puzzle-timer"; do
+for file in "$frameworks"/*.dylib "$macos/puzzle-timer"; do
     [ -e "$file" ] || continue
     codesign --verify --strict "$file"
 done
