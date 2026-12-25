@@ -91,6 +91,20 @@ cat > "$contents/Info.plist" <<EOF
 </plist>
 EOF
 
+# Generate the loader cache from the package-manager loaders, then rewrite
+# their paths to the bundle placeholder. Inspecting the copied loaders would
+# fail: query-loaders is a package-manager executable, so @executable_path in
+# the copied modules would refer to its directory instead of the app bundle.
+if [ -x "$runtime_prefix/bin/gdk-pixbuf-query-loaders" ] && \
+        ls "$source_loaders"/*.so >/dev/null 2>&1; then
+    raw_cache="$pixbuf_dir/loaders.cache.raw"
+    "$runtime_prefix/bin/gdk-pixbuf-query-loaders" "$source_loaders"/*.so \
+        > "$raw_cache"
+    sed -E 's#"[^"]*/loaders/([^"/]+\.so)"#"@RESOURCES@/lib/gdk-pixbuf-2.0/2.10.0/loaders/\1"#g' \
+        "$raw_cache" > "$pixbuf_dir/loaders.cache"
+    rm -f "$raw_cache"
+fi
+
 # Copy package-manager dylibs and rewrite their install names to the bundle.
 # The trailing slash on -s matters; a missing library gets "quit" rather than
 # an interactive prompt that hangs CI forever.
@@ -110,25 +124,45 @@ for loader in "$loaders"/*.so; do
         -i /System/Library -i /usr/lib
 done
 
-if [ -x "$runtime_prefix/bin/gdk-pixbuf-query-loaders" ] && \
-        ls "$loaders"/*.so >/dev/null 2>&1; then
-    "$runtime_prefix/bin/gdk-pixbuf-query-loaders" "$loaders"/*.so \
-        > "$pixbuf_dir/loaders.cache.raw"
-    escaped=$(printf '%s' "$resources" | sed 's/[][\\.^$*+?(){}|]/\\&/g')
-    sed "s|$escaped|@RESOURCES@|g" "$pixbuf_dir/loaders.cache.raw" \
-        > "$pixbuf_dir/loaders.cache"
-    rm -f "$pixbuf_dir/loaders.cache.raw"
-fi
+# Rpaths are no longer needed once every dependency points at @executable_path,
+# and dylibbundler can turn two original rpaths into the same new one, which
+# dyld rejects as a duplicate LC_RPATH.
+remove_rpaths() {
+    file=$1
+    otool -l "$file" |
+        awk '/cmd LC_RPATH/{found=1} found && /path /{print $2; found=0}' |
+        sort | uniq -c |
+        while read -r count path; do
+            i=0
+            while [ "$i" -lt "$count" ]; do
+                if ! install_name_tool -delete_rpath "$path" "$file" 2>/dev/null; then
+                    break
+                fi
+                i=$((i + 1))
+            done
+        done
+}
+for loader in "$loaders"/*.so; do
+    [ -e "$loader" ] || continue
+    install_name_tool -id "$(basename "$loader")" "$loader" 2>/dev/null || true
+    remove_rpaths "$loader"
+done
+for file in "$frameworks"/*.dylib "$macos/puzzle-timer"; do
+    [ -e "$file" ] || continue
+    remove_rpaths "$file"
+done
 
 for file in "$frameworks"/*.dylib "$loaders"/*.so "$macos/puzzle-timer"; do
     [ -e "$file" ] || continue
     links=$(otool -L "$file")
     if printf '%s\n' "$links" | grep -F "$runtime_prefix" >/dev/null; then
-        echo "bundle still references the package manager in $file" >&2
+        echo "bundle still references the package manager in $file:" >&2
+        printf '%s\n' "$links" >&2
         exit 1
     fi
     if printf '%s\n' "$links" | grep -E '@(rpath|loader_path)/' >/dev/null; then
-        echo "bundle still has an unresolved library path in $file" >&2
+        echo "bundle still has an unresolved library path in $file:" >&2
+        printf '%s\n' "$links" >&2
         exit 1
     fi
 done
