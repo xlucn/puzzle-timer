@@ -92,17 +92,21 @@ cat > "$contents/Info.plist" <<EOF
 EOF
 
 # Copy package-manager dylibs and rewrite their install names to the bundle.
-dylibbundler -od -b -ns \
+# The trailing slash on -s matters; a missing library gets "quit" rather than
+# an interactive prompt that hangs CI forever.
+printf 'quit\n' | dylibbundler -od -b -ns \
     -x "$macos/puzzle-timer" \
     -d "$frameworks" \
     -p "@executable_path/../Frameworks/" \
+    -s "$runtime_prefix/lib/" \
     -i /System/Library -i /usr/lib
 for loader in "$loaders"/*.so; do
     [ -e "$loader" ] || continue
-    dylibbundler -b -ns -of \
+    printf 'quit\n' | dylibbundler -b -ns -of \
         -x "$loader" \
         -d "$frameworks" \
         -p "@executable_path/../Frameworks/" \
+        -s "$runtime_prefix/lib/" \
         -i /System/Library -i /usr/lib
 done
 
@@ -116,17 +120,18 @@ if [ -x "$runtime_prefix/bin/gdk-pixbuf-query-loaders" ] && \
     rm -f "$pixbuf_dir/loaders.cache.raw"
 fi
 
-for file in "$frameworks"/*.dylib "$loaders"/*.so; do
+for file in "$frameworks"/*.dylib "$loaders"/*.so "$macos/puzzle-timer"; do
     [ -e "$file" ] || continue
-    if otool -L "$file" | grep -F "$runtime_prefix" >/dev/null; then
+    links=$(otool -L "$file")
+    if printf '%s\n' "$links" | grep -F "$runtime_prefix" >/dev/null; then
         echo "bundle still references the package manager in $file" >&2
         exit 1
     fi
+    if printf '%s\n' "$links" | grep -E '@(rpath|loader_path)/' >/dev/null; then
+        echo "bundle still has an unresolved library path in $file" >&2
+        exit 1
+    fi
 done
-if otool -L "$macos/puzzle-timer" | grep -F "$runtime_prefix" >/dev/null; then
-    echo "bundle still references the package manager in puzzle-timer" >&2
-    exit 1
-fi
 
 find "$bundle" -type f \( -name '*.dylib' -o -name '*.so' -o -name 'puzzle-timer' \) \
     -exec codesign --force --sign - {} \;
