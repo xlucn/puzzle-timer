@@ -14,6 +14,16 @@ fn main() {
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR is set by Cargo"));
     compile_catalogs(&out_dir);
     embed_windows_icon(&out_dir);
+    link_macos_install_names();
+}
+
+/// The macOS app bundle rewrites every dependency to the longer
+/// `@executable_path/../Frameworks/...` form; reserve enough header space so
+/// `install_name_tool` can edit the executable after linking.
+fn link_macos_install_names() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rustc-link-arg=-Wl,-headerpad_max_install_names");
+    }
 }
 
 /// Compiles every `po/<language>.po` into `OUT_DIR/locale`, the directory
