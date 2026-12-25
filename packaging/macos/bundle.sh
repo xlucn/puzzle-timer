@@ -2,8 +2,8 @@
 # Build Puzzle Timer.app and its DMG from a Meson install tree.
 set -eu
 
-if [ "$#" -ne 5 ]; then
-    echo "usage: $0 LABEL SUFFIX INSTALL_PREFIX OUTPUT_DIR ARCH" >&2
+if [ "$#" -ne 6 ]; then
+    echo "usage: $0 LABEL SUFFIX INSTALL_PREFIX OUTPUT_DIR ARCH RUNTIME_PREFIX" >&2
     exit 2
 fi
 
@@ -12,6 +12,7 @@ suffix=$2
 prefix=$3
 outdir=$4
 arch=$5
+runtime_prefix=$6
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
 app_name="Puzzle Timer"
 bundle="$outdir/$app_name.app"
@@ -19,7 +20,6 @@ contents="$bundle/Contents"
 macos="$contents/MacOS"
 frameworks="$contents/Frameworks"
 resources="$contents/Resources"
-brew_prefix=$(brew --prefix)
 
 rm -rf "$bundle"
 mkdir -p "$macos" "$frameworks" "$resources/share/locale"
@@ -33,23 +33,23 @@ fi
 
 # GTK/libadwaita data is relocatable; set the bundle paths from main.rs.
 for directory in glib-2.0 libadwaita-1 icons; do
-    if [ -d "$brew_prefix/share/$directory" ]; then
-        cp -R "$brew_prefix/share/$directory" "$resources/share/"
+    if [ -d "$runtime_prefix/share/$directory" ]; then
+        cp -R "$runtime_prefix/share/$directory" "$resources/share/"
     fi
 done
-if [ -d "$brew_prefix/share/locale/zh_CN" ]; then
-    cp -R "$brew_prefix/share/locale/zh_CN" "$resources/share/locale/"
+if [ -d "$runtime_prefix/share/locale/zh_CN" ]; then
+    cp -R "$runtime_prefix/share/locale/zh_CN" "$resources/share/locale/"
 fi
-if [ -f "$brew_prefix/share/gtk-4.0/emoji/zh.gresource" ]; then
+if [ -f "$runtime_prefix/share/gtk-4.0/emoji/zh.gresource" ]; then
     mkdir -p "$resources/share/gtk-4.0/emoji"
-    cp "$brew_prefix/share/gtk-4.0/emoji/zh.gresource" "$resources/share/gtk-4.0/emoji/"
+    cp "$runtime_prefix/share/gtk-4.0/emoji/zh.gresource" "$resources/share/gtk-4.0/emoji/"
 fi
 
 # GdkPixbuf loaders are loadable modules; copy them and leave a placeholder
 # cache that the launcher rewrites to the installed .app path at startup.
 pixbuf_dir="$resources/lib/gdk-pixbuf-2.0/2.10.0"
 loaders="$pixbuf_dir/loaders"
-source_loaders="$brew_prefix/lib/gdk-pixbuf-2.0/2.10.0/loaders"
+source_loaders="$runtime_prefix/lib/gdk-pixbuf-2.0/2.10.0/loaders"
 mkdir -p "$loaders"
 if [ -d "$source_loaders" ]; then
     cp "$source_loaders"/*.so "$loaders/" 2>/dev/null || true
@@ -91,7 +91,7 @@ cat > "$contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# Copy Homebrew dylibs and rewrite their install names to the bundle.
+# Copy package-manager dylibs and rewrite their install names to the bundle.
 dylibbundler -od -b -ns \
     -x "$macos/puzzle-timer" \
     -d "$frameworks" \
@@ -106,9 +106,9 @@ for loader in "$loaders"/*.so; do
         -i /System/Library -i /usr/lib
 done
 
-if [ -x "$brew_prefix/bin/gdk-pixbuf-query-loaders" ] && \
+if [ -x "$runtime_prefix/bin/gdk-pixbuf-query-loaders" ] && \
         ls "$loaders"/*.so >/dev/null 2>&1; then
-    "$brew_prefix/bin/gdk-pixbuf-query-loaders" "$loaders"/*.so \
+    "$runtime_prefix/bin/gdk-pixbuf-query-loaders" "$loaders"/*.so \
         > "$pixbuf_dir/loaders.cache.raw"
     escaped=$(printf '%s' "$resources" | sed 's/[][\\.^$*+?(){}|]/\\&/g')
     sed "s|$escaped|@RESOURCES@|g" "$pixbuf_dir/loaders.cache.raw" \
@@ -118,13 +118,13 @@ fi
 
 for file in "$frameworks"/*.dylib "$loaders"/*.so; do
     [ -e "$file" ] || continue
-    if otool -L "$file" | grep -F "$brew_prefix" >/dev/null; then
-        echo "bundle still references Homebrew in $file" >&2
+    if otool -L "$file" | grep -F "$runtime_prefix" >/dev/null; then
+        echo "bundle still references the package manager in $file" >&2
         exit 1
     fi
 done
-if otool -L "$macos/puzzle-timer" | grep -F "$brew_prefix" >/dev/null; then
-    echo "bundle still references Homebrew in puzzle-timer" >&2
+if otool -L "$macos/puzzle-timer" | grep -F "$runtime_prefix" >/dev/null; then
+    echo "bundle still references the package manager in puzzle-timer" >&2
     exit 1
 fi
 
