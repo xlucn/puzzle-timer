@@ -224,7 +224,7 @@ src/
   a tag without a section fails the `release` job instead of publishing
   commit subjects.
 - **CI builds Linux x86_64 and aarch64 natively** on the `ubuntu-26.04` and
-  `ubuntu-26.04-arm` runners: Flatpaks for both, a Debian x86_64 package in
+  `ubuntu-26.04-arm` runners: an x86_64 Flatpak, a Debian x86_64 package in
   Debian testing, and an Alpine aarch64 package inside an `alpine:3.24`
   container on the arm64 runner: no Arch Linux container, no cross-compile. A
   separate native `windows-2025` job publishes two x86_64 MSVC per-user

@@ -1,7 +1,7 @@
-# Development builds: Flatpaks for x86_64/aarch64, a Debian x86_64 package,
-# an Alpine aarch64 package, macOS DMGs for arm64/x86_64, plus x86_64 Windows
-# installers, attached to one rolling pre-release rather than published as a
-# release per version.
+# Development builds: a Flatpak for x86_64, a Debian x86_64 package, an Alpine
+# aarch64 package, macOS DMGs for arm64/x86_64, plus x86_64 Windows installers,
+# attached to one rolling pre-release rather than published as a release per
+# version.
 #
 # The Linux architectures build natively. The Debian package builds in Debian
 # testing, the Alpine package inside Alpine 3.24 on the arm64 runner, and the
@@ -184,8 +184,6 @@ jobs:
         include:
           - runner: ubuntu-26.04
             arch: x86_64
-          - runner: ubuntu-26.04-arm
-            arch: aarch64
     runs-on: ${{ matrix.runner }}
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
@@ -550,12 +548,10 @@ jobs:
           # .../releases/download/snapshot/puzzle-timer-nightly-linux-x86_64.flatpak
           # forever. The label stays in the title and the notes instead.
           mkdir -p out
-          for arch in x86_64 aarch64; do
-            mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer$suffix-linux-$arch.flatpak"
-          done
           for arch in arm64 x86_64; do
             mv "dist/puzzle-timer-$label$suffix-macos-$arch.dmg" "out/puzzle-timer$suffix-macos-$arch.dmg"
           done
+          mv "dist/puzzle-timer-$label$suffix-linux-x86_64.flatpak" "out/puzzle-timer$suffix-linux-x86_64.flatpak"
           mv "dist/puzzle-timer-$label$suffix-linux-x86_64.deb" "out/puzzle-timer$suffix-linux-x86_64.deb"
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.apk" "out/puzzle-timer$suffix-linux-aarch64-musl.apk"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer$suffix-windows-x86_64-setup.exe"
@@ -567,7 +563,7 @@ jobs:
             echo
             echo "- \`puzzle-timer$suffix-linux-x86_64.deb\` — Debian x86_64 package (Debian testing/unstable)"
             echo "- \`puzzle-timer$suffix-linux-aarch64-musl.apk\` — Alpine Linux 3.24 aarch64 package, can be used on Nura, previously called postmarketOS"
-            echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — Flatpak package, install it with \`flatpak install --user --bundle <file>\`"
+            echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` — Flatpak package, install it with \`flatpak install --user --bundle <file>\`"
             echo "- \`puzzle-timer$suffix-macos-arm64.dmg\` and \`puzzle-timer$suffix-macos-x86_64.dmg\` — macOS app bundles, arm64 for Apple Silicon and x86_64 for Intel Macs"
             echo "- \`puzzle-timer$suffix-windows-x86_64-setup.exe\` — the Windows x86_64 installer, with the V8 engine"
             echo "- \`puzzle-timer$suffix-windows-x86_64-lite-setup.exe\` — the Windows x86_64 lite installer, with the Chakra engine"
@@ -628,12 +624,10 @@ jobs:
           fi
 
           mkdir -p out
-          for arch in x86_64 aarch64; do
-            mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer-$version-linux-$arch.flatpak"
-          done
           for arch in arm64 x86_64; do
             mv "dist/puzzle-timer-$label$suffix-macos-$arch.dmg" "out/puzzle-timer-$version-macos-$arch.dmg"
           done
+          mv "dist/puzzle-timer-$label$suffix-linux-x86_64.flatpak" "out/puzzle-timer-$version-linux-x86_64.flatpak"
           mv "dist/puzzle-timer-$label$suffix-linux-x86_64.deb" "out/puzzle-timer-$version-linux-x86_64.deb"
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.apk" "out/puzzle-timer-$version-linux-aarch64-musl.apk"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer-$version-windows-x86_64-setup.exe"
