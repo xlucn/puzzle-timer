@@ -203,7 +203,7 @@ jobs:
             alpine:3.24 \
             sh -eu -c '
               apk add --no-cache \
-                abuild binutils cargo desktop-file-utils gettext \
+                abuild binutils cargo desktop-file-utils fakeroot gettext \
                 gtk-update-icon-cache gtk4.0-dev libadwaita-dev meson openssl \
                 pkgconf rust webkit2gtk-6.0-dev
               cargo test --locked

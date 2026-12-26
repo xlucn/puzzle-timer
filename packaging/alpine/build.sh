@@ -55,7 +55,7 @@ su -s /bin/sh builder -c '
     export PACKAGER="Puzzle Timer CI <ci@example.com>"
     cd /home/builder/aports/puzzle-timer
     abuild-keygen -a -n
-    abuild -r
+    abuild -d
 '
 
 apk_file=$(find /home/builder/packages -type f -name 'puzzle-timer-*.apk' |
