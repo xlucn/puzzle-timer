@@ -565,14 +565,12 @@ jobs:
           {
             echo "Automatic development build of \`${GITHUB_SHA:0:7}\` ($label), replaced on every push."
             echo
-            echo "The app reports its version as \`$label\`, and its files carry \`-nightly\` so they are not taken for a release."
-            echo
             echo "- \`puzzle-timer$suffix-linux-x86_64.deb\` — Debian x86_64 package (Debian testing/unstable)"
-            echo "- \`puzzle-timer$suffix-linux-aarch64-musl.apk\` — Alpine Linux aarch64 package"
-            echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
-            echo "- \`puzzle-timer$suffix-macos-arm64.dmg\` and \`puzzle-timer$suffix-macos-x86_64.dmg\` — self-contained macOS app bundles"
-            echo "- \`puzzle-timer$suffix-windows-x86_64-setup.exe\` — the Windows x86_64 installer"
-            echo "- \`puzzle-timer$suffix-windows-x86_64-lite-setup.exe\` — the Windows x86_64 lite installer"
+            echo "- \`puzzle-timer$suffix-linux-aarch64-musl.apk\` — Alpine Linux 3.24 aarch64 package, can be used on Nura, previously called postmarketOS"
+            echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — Flatpak package, install it with \`flatpak install --user --bundle <file>\`"
+            echo "- \`puzzle-timer$suffix-macos-arm64.dmg\` and \`puzzle-timer$suffix-macos-x86_64.dmg\` — macOS app bundles, arm64 for Apple Silicon and x86_64 for Intel Macs"
+            echo "- \`puzzle-timer$suffix-windows-x86_64-setup.exe\` — the Windows x86_64 installer, with the V8 engine"
+            echo "- \`puzzle-timer$suffix-windows-x86_64-lite-setup.exe\` — the Windows x86_64 lite installer, with the Chakra engine"
             echo
             echo "A development build, not a release: it may be broken and carries no changelog."
           } > notes.md
