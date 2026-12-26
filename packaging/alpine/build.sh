@@ -53,8 +53,15 @@ EOF
 chown -R builder:builder /home/builder/aports
 su -s /bin/sh builder -c '
     export PACKAGER="Puzzle Timer CI <ci@example.com>"
-    cd /home/builder/aports/puzzle-timer
     abuild-keygen -a -n
+'
+for key in /home/builder/.abuild/*.rsa.pub; do
+    [ -e "$key" ] || continue
+    cp "$key" /etc/apk/keys/
+done
+su -s /bin/sh builder -c '
+    export PACKAGER="Puzzle Timer CI <ci@example.com>"
+    cd /home/builder/aports/puzzle-timer
     abuild -d
 '
 
