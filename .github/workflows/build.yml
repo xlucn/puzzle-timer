@@ -1,7 +1,7 @@
 # Development builds: glibc Linux tarballs and Flatpaks for x86_64/aarch64, a
-# musl Linux tarball for aarch64, an arm64 macOS tarball, plus x86_64 Windows
-# bundles, attached to one rolling pre-release rather than published as a
-# release per version.
+# musl Linux tarball for aarch64, macOS DMGs for arm64/x86_64, plus x86_64
+# Windows installers, attached to one rolling pre-release rather than
+# published as a release per version.
 #
 # The Linux architectures build natively. The glibc tarball builds on Ubuntu
 # 26.04, the musl tarball inside Alpine 3.24 on the arm64 runner, and the
@@ -206,8 +206,8 @@ jobs:
           cache-key: flatpak-${{ matrix.arch }}-${{ github.sha }}
 
   # macOS uses the system JavaScriptCore framework. Homebrew has arm64 GTK 4
-  # bottles, while Intel builds use MacPorts' Quartz GTK 4; the tarball is the
-  # Meson install tree under /usr/local and the DMG is a self-contained app.
+  # bottles, while Intel builds use MacPorts' Quartz GTK 4; the DMG is a
+  # self-contained app.
   macos:
     needs: version
     strategy:
@@ -272,13 +272,12 @@ jobs:
             exit 1
           fi
 
-      - name: Build and package the install tree
+      - name: Build and package the app DMG
         run: |
           label="${{ needs.version.outputs.label }}"
           suffix="${{ needs.version.outputs.suffix }}"
           meson setup builddir --buildtype=release --prefix=/usr/local
           DESTDIR="$PWD/stage/puzzle-timer" meson install -C builddir
-          tar -C stage -czf "puzzle-timer-$label$suffix-macos-${{ matrix.arch }}.tar.gz" puzzle-timer
           sh packaging/macos/bundle.sh "$label" "$suffix" \
             "$PWD/stage/puzzle-timer/usr/local" "$PWD" \
             "${{ matrix.arch }}" "${{ matrix.prefix }}"
@@ -286,9 +285,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-macos-${{ matrix.arch }}
-          path: |
-            puzzle-timer-*-macos-${{ matrix.arch }}.tar.gz
-            puzzle-timer-*-macos-${{ matrix.arch }}.dmg
+          path: puzzle-timer-*-macos-${{ matrix.arch }}.dmg
           if-no-files-found: error
 
   # Two engines, two artifacts. V8 is the default and carries the engine in the
@@ -397,7 +394,7 @@ jobs:
           choco install innosetup --no-progress -y
           if ($LASTEXITCODE -ne 0) { throw 'Could not install Inno Setup' }
 
-      - name: Build and package the portable Windows bundle
+      - name: Build and package the Windows installer
         shell: pwsh
         run: |
           $label = '${{ needs.version.outputs.label }}'
@@ -490,18 +487,6 @@ jobs:
             throw 'The bundle must not ship a script launcher'
           }
 
-          # 7-Zip's deflate is smaller than Compress-Archive's at the same
-          # level, and Windows extracts a plain zip without extra tooling.
-          $archive = Join-Path $PWD "puzzle-timer-$label$suffix-${{ matrix.suffix }}.zip"
-          if (Test-Path $archive) { Remove-Item $archive -Force }
-          Push-Location $stage
-          try {
-            & 7z.exe a -tzip -mx=9 -bso0 -bsp0 $archive '*'
-            if ($LASTEXITCODE -ne 0) { throw "7-Zip could not create $archive" }
-          } finally {
-            Pop-Location
-          }
-
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not found' }
           $innoArgs = @(
@@ -521,9 +506,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-${{ matrix.suffix }}
-          path: |
-            puzzle-timer-*-${{ matrix.suffix }}.zip
-            puzzle-timer-*-${{ matrix.suffix }}-setup.exe
+          path: puzzle-timer-*-${{ matrix.suffix }}-setup.exe
           if-no-files-found: error
 
   # The rolling pre-release. Every build job must finish first, so this waits
@@ -560,12 +543,9 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer$suffix-linux-$arch.flatpak"
           done
           for arch in arm64 x86_64; do
-            mv "dist/puzzle-timer-$label$suffix-macos-$arch.tar.gz" "out/puzzle-timer$suffix-macos-$arch.tar.gz"
             mv "dist/puzzle-timer-$label$suffix-macos-$arch.dmg" "out/puzzle-timer$suffix-macos-$arch.dmg"
           done
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer$suffix-linux-aarch64-musl.tar.gz"
-          mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer$suffix-windows-x86_64.zip"
-          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer$suffix-windows-x86_64-lite.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer$suffix-windows-x86_64-setup.exe"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite-setup.exe" "out/puzzle-timer$suffix-windows-x86_64-lite-setup.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
@@ -579,9 +559,6 @@ jobs:
             echo "- \`puzzle-timer$suffix-linux-aarch64-musl.tar.gz\` — the same files built on Alpine Linux (musl) for aarch64"
             echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
             echo "- \`puzzle-timer$suffix-macos-arm64.dmg\` and \`puzzle-timer$suffix-macos-x86_64.dmg\` — self-contained macOS app bundles"
-            echo "- \`puzzle-timer$suffix-macos-arm64.tar.gz\` and \`puzzle-timer$suffix-macos-x86_64.tar.gz\` — macOS install trees under \`/usr/local\`"
-            echo "- \`puzzle-timer$suffix-windows-x86_64.zip\` — the portable Windows x86_64 bundle; double-click \`Puzzle Timer.exe\`"
-            echo "- \`puzzle-timer$suffix-windows-x86_64-lite.zip\` — the same app on Windows' own script engine: much smaller, but the first scramble of some types is slow"
             echo "- \`puzzle-timer$suffix-windows-x86_64-setup.exe\` — the Windows x86_64 installer"
             echo "- \`puzzle-timer$suffix-windows-x86_64-lite-setup.exe\` — the Windows x86_64 lite installer"
             echo
@@ -646,12 +623,9 @@ jobs:
             mv "dist/puzzle-timer-$label$suffix-linux-$arch.flatpak" "out/puzzle-timer-$version-linux-$arch.flatpak"
           done
           for arch in arm64 x86_64; do
-            mv "dist/puzzle-timer-$label$suffix-macos-$arch.tar.gz" "out/puzzle-timer-$version-macos-$arch.tar.gz"
             mv "dist/puzzle-timer-$label$suffix-macos-$arch.dmg" "out/puzzle-timer-$version-macos-$arch.dmg"
           done
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer-$version-linux-aarch64-musl.tar.gz"
-          mv "dist/puzzle-timer-$label$suffix-windows-x86_64.zip" "out/puzzle-timer-$version-windows-x86_64.zip"
-          mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite.zip" "out/puzzle-timer-$version-windows-x86_64-lite.zip"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer-$version-windows-x86_64-setup.exe"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite-setup.exe" "out/puzzle-timer-$version-windows-x86_64-lite-setup.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)

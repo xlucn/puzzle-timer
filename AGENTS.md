@@ -226,9 +226,8 @@ src/
   `ubuntu-26.04-arm` runners, the glibc tarball and Flatpak on both and an
   aarch64 musl tarball inside an `alpine:3.24` container on the arm64 runner:
   no Arch Linux container, no cross-compile. A separate native `windows-2025`
-  job publishes two x86_64 MSVC portable zips: the default on V8 and the
-  `-lite` build on the in-box `chakra.dll`, both with gvsbuild. They are not
-  Windows installers. The glibc tarball inherits 26.04's glibc floor, while the
+  job publishes two x86_64 MSVC per-user installers: the default on V8 and the
+  `-lite` build on the in-box `chakra.dll`, both with gvsbuild. The glibc tarball inherits 26.04's glibc floor, while the
   musl tarball links Alpine 3.24's system GTK 4.22, libadwaita 1.9 and
   JavaScriptCore 6; lowering the `gtk4` feature below `v4_22` is what would let
   an older distribution build them. Anything but a `v*` tag is a development
@@ -236,9 +235,9 @@ src/
   version, which the Flatpak receives through the manifest's `build-options.env`
   because `flatpak-builder` has no `--env`. Local Linux builds are untouched.
 - **M16/M17** package the Rust binary for AUR and Flatpak. The Windows x86_64
-  zip is a CI artifact, not an installer or package-manager submission.
+  installer is built in CI, not a package-manager submission.
   README/BUILD/AppStream work remains hand-written prose, not generated.
-- **The Windows zip's entry is a Rust shim, not a script.** `Puzzle Timer.exe`
+- **The Windows installer's entry is a Rust shim, not a script.** `Puzzle Timer.exe`
   (from `src/bin/launcher.rs`, using `src/bin/windows/launch.rs`) sets the GTK
   environment and starts `bin\puzzle-timer.exe`. Never reintroduce a `.cmd` or
   `.ps1` launcher.
@@ -333,7 +332,7 @@ Windows build, and nothing in the repo or `cargo test` may depend on the VM.
 ## Out of scope (agreed, do not add unprompted)
 
 Bluetooth smart cubes, virtual cube, solvers, installers, and packaging beyond
-**M16** (AUR), **M17** (Flatpak) and the CI-only Windows x86_64 zip.
+**M16** (AUR), **M17** (Flatpak) and the CI-only Windows x86_64 installer.
 Stackmat-compatible external timers landed post-M18 for Linux audio input only
 (PLAN.md §6 `External timers`); Windows capture and USB-audio adapters stay out
 of scope for now. **M19 (Vala)** is on hold by user call 2026-12-24; it is a
