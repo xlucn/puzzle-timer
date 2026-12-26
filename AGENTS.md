@@ -223,9 +223,10 @@ src/
   a tag without a section fails the `release` job instead of publishing
   commit subjects.
 - **CI builds Linux x86_64 and aarch64 natively** on the `ubuntu-26.04` and
-  `ubuntu-26.04-arm` runners, the glibc tarball and Flatpak on both and an
-  aarch64 musl tarball inside an `alpine:3.24` container on the arm64 runner:
-  no Arch Linux container, no cross-compile. A separate native `windows-2025`
+  `ubuntu-26.04-arm` runners: an aarch64 glibc tarball and Flatpaks for both,
+  a Debian x86_64 package in Debian testing, and an Alpine aarch64 package
+  inside an `alpine:3.24` container on the arm64 runner: no Arch Linux
+  container, no cross-compile. A separate native `windows-2025`
   job publishes two x86_64 MSVC per-user installers: the default on V8 and the
   `-lite` build on the in-box `chakra.dll`, both with gvsbuild. The glibc tarball inherits 26.04's glibc floor, while the
   musl tarball links Alpine 3.24's system GTK 4.22, libadwaita 1.9 and
