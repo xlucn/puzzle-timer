@@ -115,7 +115,7 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::PrefsMouseSubtitle => Message::Text("Control the timer with the mouse"),
         MessageKey::PrefsStackmatGroup => Message::Text("External timer"),
         MessageKey::PrefsStackmatDescription => Message::Text(
-            "Read a timer's 3.5 mm serial output from an audio input. Turn the input gain down if the signal clips. WCA inspection is not used with an external timer.",
+            "Read a timer's 3.5 mm serial output from an audio input. Turn the input gain down if the signal clips.",
         ),
         MessageKey::PrefsStackmat => Message::Text("Stackmat timer"),
         MessageKey::PrefsStackmatSubtitle => Message::Text(

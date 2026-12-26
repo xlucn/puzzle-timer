@@ -313,7 +313,7 @@ msgid "External timer"
 msgstr ""
 
 #: src/locales/en.rs:117
-msgid "Read a timer's 3.5 mm serial output from an audio input. Turn the input gain down if the signal clips. WCA inspection is not used with an external timer."
+msgid "Read a timer's 3.5 mm serial output from an audio input. Turn the input gain down if the signal clips."
 msgstr ""
 
 #: src/locales/en.rs:120

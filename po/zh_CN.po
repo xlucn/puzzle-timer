@@ -312,10 +312,9 @@ msgstr "外部计时器"
 #: src/locales/en.rs:117
 msgid ""
 "Read a timer's 3.5 mm serial output from an audio input. Turn the input gain "
-"down if the signal clips. WCA inspection is not used with an external timer."
+"down if the signal clips."
 msgstr ""
-"通过音频输入读取计时器的 3.5 毫米串口输出。如果信号削波，请调低输入增益。使用"
-"外部计时器时不进行 WCA 观察。"
+"通过音频输入读取计时器的 3.5 毫米串口输出。如果信号削波，请调低输入增益。"
 
 #: src/locales/en.rs:120
 msgid "Stackmat timer"

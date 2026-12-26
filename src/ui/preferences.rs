@@ -91,7 +91,6 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         .title(t0(MessageKey::PrefsInspection))
         .subtitle(t0(MessageKey::PrefsInspectionSubtitle))
         .active(prefs.inspection)
-        .sensitive(!prefs.stackmat_input)
         .build();
     {
         let app = app.slot.clone();
@@ -112,7 +111,6 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         .title(t0(MessageKey::PrefsCues))
         .subtitle(t0(MessageKey::PrefsCuesSubtitle))
         .active(prefs.inspection_sound)
-        .sensitive(!prefs.stackmat_input)
         .build();
     {
         let app = app.slot.clone();
@@ -260,15 +258,9 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
     {
         let app = app.slot.clone();
         let stackmat_device = stackmat_device.clone();
-        let inspection = inspection.clone();
-        let cues = cues.clone();
         stackmat.connect_active_notify(move |row| {
             let active = row.is_active();
             stackmat_device.set_sensitive(active);
-            // The external timer owns the start, so the app's inspection and
-            // its acoustic cues do not run in this mode.
-            inspection.set_sensitive(!active);
-            cues.set_sensitive(!active);
             if let Some(app) = app.borrow().clone() {
                 if app.preferences.borrow().stackmat_input != active {
                     app.preferences.borrow_mut().stackmat_input = active;
