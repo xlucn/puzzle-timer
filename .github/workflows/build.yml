@@ -1,11 +1,12 @@
 # Development builds: glibc Linux tarballs and Flatpaks for x86_64/aarch64, a
-# musl Linux tarball for aarch64, macOS DMGs for arm64/x86_64, plus x86_64
-# Windows installers, attached to one rolling pre-release rather than
-# published as a release per version.
+# Debian x86_64 package, a musl Linux tarball and Alpine aarch64 package, macOS
+# DMGs for arm64/x86_64, plus x86_64 Windows installers, attached to one
+# rolling pre-release rather than published as a release per version.
 #
 # The Linux architectures build natively. The glibc tarball builds on Ubuntu
-# 26.04, the musl tarball inside Alpine 3.24 on the arm64 runner, and the
-# Flatpak builds inside org.gnome.Platform//51. macOS arm64 uses Homebrew and
+# 26.04, the Debian package in Debian testing, the musl tarball and Alpine
+# package inside Alpine 3.24 on the arm64 runner, and the Flatpak builds inside
+# org.gnome.Platform//51. macOS arm64 uses Homebrew and
 # macOS x86_64 uses MacPorts for GTK 4 and libadwaita, both with the system
 # JavaScriptCore framework. The Windows job uses MSVC GTK and libadwaita and
 # V8, because JavaScriptCoreGTK is not packaged for Windows. No Linux
@@ -120,17 +121,16 @@ jobs:
           name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-linux-${{ matrix.arch }}
           path: puzzle-timer-*.tar.gz
 
-  # Alpine 3.24 is the musl release on the app's GTK 4.22 / libadwaita 1.9
-  # floor and ships JavaScriptCore 6, so the binary links the system libraries
-  # exactly like the glibc tarball links Ubuntu's. The container runs on the
-  # native arm64 runner; nothing is cross-compiled.
-  musl:
+  # Debian testing is the current Debian with GTK 4.22/libadwaita 1.9; Debian
+  # 13 trixie is too old for the app's GTK floor. The container runs on the
+  # native x86_64 runner; nothing is cross-compiled.
+  deb:
     needs: version
-    runs-on: ubuntu-26.04-arm
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build and package the Alpine aarch64 install tree
+      - name: Build and package the Debian x86_64 .deb
         run: |
           label="${{ needs.version.outputs.label }}"
           suffix="${{ needs.version.outputs.suffix }}"
@@ -143,6 +143,59 @@ jobs:
           fi
           docker run --rm \
             "${version_env[@]}" \
+            -e "LABEL=$label" \
+            -e "SUFFIX=$suffix" \
+            -v "$PWD:/src:ro" \
+            -v "$PWD/stage:/stage" \
+            -w /src \
+            -e CARGO_TARGET_DIR=/tmp/target \
+            debian:testing \
+            bash -eu -c '
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                binutils build-essential ca-certificates desktop-file-utils \
+                dpkg-dev gettext gtk-update-icon-cache libadwaita-1-dev \
+                libgtk-4-dev libjavascriptcoregtk-6.0-dev meson ninja-build \
+                pkg-config rustc cargo
+              cargo test --locked
+              meson setup /tmp/build --buildtype=release --prefix=/usr
+              DESTDIR=/tmp/stage/puzzle-timer meson install -C /tmp/build
+              strip --strip-unneeded /tmp/stage/puzzle-timer/usr/bin/puzzle-timer
+              sh /src/packaging/debian/build.sh \
+                "$LABEL" "$SUFFIX" /tmp/stage/puzzle-timer /stage
+            '
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-debian-x86_64
+          path: puzzle-timer-*-linux-x86_64.deb
+          if-no-files-found: error
+
+  # Alpine 3.24 is the musl release on the app's GTK 4.22 / libadwaita 1.9
+  # floor and ships JavaScriptCore 6, so the binary links the system libraries
+  # exactly like the glibc tarball links Ubuntu's. The container runs on the
+  # native arm64 runner; nothing is cross-compiled.
+  musl:
+    needs: version
+    runs-on: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and package the Alpine aarch64 tarball and apk
+        run: |
+          label="${{ needs.version.outputs.label }}"
+          suffix="${{ needs.version.outputs.suffix }}"
+          mkdir -p stage
+          # A development build reports the label as its version; a tag build
+          # keeps Cargo.toml's, which is the release's name.
+          version_env=()
+          if [ -n "$suffix" ]; then
+            version_env=(-e "PUZZLE_TIMER_VERSION=$label")
+          fi
+          docker run --rm \
+            "${version_env[@]}" \
+            -e "LABEL=$label" \
+            -e "SUFFIX=$suffix" \
             -v "$PWD:/src:ro" \
             -v "$PWD/stage:/stage" \
             -w /src \
@@ -150,19 +203,25 @@ jobs:
             alpine:3.24 \
             sh -eu -c '
               apk add --no-cache \
-                binutils cargo desktop-file-utils gettext gtk-update-icon-cache \
-                gtk4.0-dev libadwaita-dev meson pkgconf rust webkit2gtk-6.0-dev
+                abuild binutils cargo desktop-file-utils gettext \
+                gtk-update-icon-cache gtk4.0-dev libadwaita-dev meson openssl \
+                pkgconf rust webkit2gtk-6.0-dev
               cargo test --locked
               meson setup /tmp/build --buildtype=release --prefix=/usr
               DESTDIR=/stage/puzzle-timer meson install -C /tmp/build
               strip --strip-unneeded /stage/puzzle-timer/usr/bin/puzzle-timer
+              sh /src/packaging/alpine/build.sh \
+                "$LABEL" "$SUFFIX" /stage/puzzle-timer /stage
             '
           tar -C stage -czf "puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" puzzle-timer
 
       - uses: actions/upload-artifact@v7
         with:
           name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-linux-aarch64-musl
-          path: puzzle-timer-*-linux-aarch64-musl.tar.gz
+          path: |
+            puzzle-timer-*-linux-aarch64-musl.tar.gz
+            puzzle-timer-*-linux-aarch64-musl.apk
+          if-no-files-found: error
 
   flatpak:
     needs: version
@@ -513,7 +572,7 @@ jobs:
   # for their files; a pull request still builds but must not touch it, and a
   # version tag goes to `release` instead.
   publish:
-    needs: [version, tarball, musl, flatpak, macos, windows]
+    needs: [version, tarball, deb, musl, flatpak, macos, windows]
     if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
@@ -545,7 +604,9 @@ jobs:
           for arch in arm64 x86_64; do
             mv "dist/puzzle-timer-$label$suffix-macos-$arch.dmg" "out/puzzle-timer$suffix-macos-$arch.dmg"
           done
+          mv "dist/puzzle-timer-$label$suffix-linux-x86_64.deb" "out/puzzle-timer$suffix-linux-x86_64.deb"
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer$suffix-linux-aarch64-musl.tar.gz"
+          mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.apk" "out/puzzle-timer$suffix-linux-aarch64-musl.apk"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer$suffix-windows-x86_64-setup.exe"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite-setup.exe" "out/puzzle-timer$suffix-windows-x86_64-lite-setup.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
@@ -556,7 +617,9 @@ jobs:
             echo "The app reports its version as \`$label\`, and its files carry \`-nightly\` so they are not taken for a release."
             echo
             echo "- \`puzzle-timer$suffix-linux-x86_64.tar.gz\` and \`puzzle-timer$suffix-linux-aarch64.tar.gz\` — the files they install into \`/usr\`"
+            echo "- \`puzzle-timer$suffix-linux-x86_64.deb\` — Debian x86_64 package (Debian testing/unstable)"
             echo "- \`puzzle-timer$suffix-linux-aarch64-musl.tar.gz\` — the same files built on Alpine Linux (musl) for aarch64"
+            echo "- \`puzzle-timer$suffix-linux-aarch64-musl.apk\` — Alpine Linux aarch64 package"
             echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
             echo "- \`puzzle-timer$suffix-macos-arm64.dmg\` and \`puzzle-timer$suffix-macos-x86_64.dmg\` — self-contained macOS app bundles"
             echo "- \`puzzle-timer$suffix-windows-x86_64-setup.exe\` — the Windows x86_64 installer"
@@ -577,7 +640,7 @@ jobs:
   # A `v*` tag: the same files, named after the version, with that version's
   # CHANGELOG section as the notes.
   release:
-    needs: [version, tarball, musl, flatpak, macos, windows]
+    needs: [version, tarball, deb, musl, flatpak, macos, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -625,7 +688,9 @@ jobs:
           for arch in arm64 x86_64; do
             mv "dist/puzzle-timer-$label$suffix-macos-$arch.dmg" "out/puzzle-timer-$version-macos-$arch.dmg"
           done
+          mv "dist/puzzle-timer-$label$suffix-linux-x86_64.deb" "out/puzzle-timer-$version-linux-x86_64.deb"
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.tar.gz" "out/puzzle-timer-$version-linux-aarch64-musl.tar.gz"
+          mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.apk" "out/puzzle-timer-$version-linux-aarch64-musl.apk"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer-$version-windows-x86_64-setup.exe"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-lite-setup.exe" "out/puzzle-timer-$version-windows-x86_64-lite-setup.exe"
           (cd out && sha256sum puzzle-timer-* > SHA256SUMS)
