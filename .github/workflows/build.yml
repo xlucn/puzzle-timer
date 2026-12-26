@@ -1,12 +1,11 @@
-# Development builds: an aarch64 glibc Linux tarball and Flatpaks for
-# x86_64/aarch64, a Debian x86_64 package, an Alpine aarch64 package, macOS
-# DMGs for arm64/x86_64, plus x86_64 Windows installers, attached to one
-# rolling pre-release rather than published as a release per version.
+# Development builds: Flatpaks for x86_64/aarch64, a Debian x86_64 package,
+# an Alpine aarch64 package, macOS DMGs for arm64/x86_64, plus x86_64 Windows
+# installers, attached to one rolling pre-release rather than published as a
+# release per version.
 #
-# The Linux architectures build natively. The aarch64 glibc tarball builds on
-# ubuntu-26.04-arm, the Debian package in Debian testing, the Alpine package
-# inside Alpine 3.24 on the arm64 runner, and the Flatpak builds inside
-# org.gnome.Platform//51. macOS arm64 uses Homebrew and
+# The Linux architectures build natively. The Debian package builds in Debian
+# testing, the Alpine package inside Alpine 3.24 on the arm64 runner, and the
+# Flatpak builds inside org.gnome.Platform//51. macOS arm64 uses Homebrew and
 # macOS x86_64 uses MacPorts for GTK 4 and libadwaita, both with the system
 # JavaScriptCore framework. The Windows job uses MSVC GTK and libadwaita and
 # V8, because JavaScriptCoreGTK is not packaged for Windows. No Linux
@@ -76,42 +75,6 @@ jobs:
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
           echo "Cargo.toml says $version; artifacts are named puzzle-timer-$label$suffix-*"
 
-  tarball:
-    needs: version
-    runs-on: ubuntu-26.04-arm
-    steps:
-      - name: Install the build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            desktop-file-utils gettext gtk-update-icon-cache \
-            libadwaita-1-dev libgtk-4-dev libjavascriptcoregtk-6.0-dev \
-            meson ninja-build pkg-config rustc cargo
-
-      - uses: actions/checkout@v7
-
-      - name: Test
-        run: cargo test --locked
-
-      - name: Build and package the aarch64 install tree
-        run: |
-          label="${{ needs.version.outputs.label }}"
-          suffix="${{ needs.version.outputs.suffix }}"
-          # A development build reports the label as its version; a tag build
-          # keeps Cargo.toml's, which is the release's name.
-          if [ -n "$suffix" ]; then
-            export PUZZLE_TIMER_VERSION="$label"
-          fi
-          meson setup builddir --buildtype=release --prefix=/usr
-          DESTDIR="$PWD/stage/puzzle-timer" meson install -C builddir
-          strip --strip-unneeded stage/puzzle-timer/usr/bin/puzzle-timer
-          tar -C stage -czf "puzzle-timer-$label$suffix-linux-aarch64.tar.gz" puzzle-timer
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: puzzle-timer-${{ needs.version.outputs.label }}${{ needs.version.outputs.suffix }}-linux-aarch64
-          path: puzzle-timer-*-linux-aarch64.tar.gz
-
   # Debian testing is the current Debian with GTK 4.22/libadwaita 1.9; Debian
   # 13 trixie is too old for the app's GTK floor. The container runs on the
   # native x86_64 runner; nothing is cross-compiled.
@@ -165,7 +128,7 @@ jobs:
 
   # Alpine 3.24 is the musl release on the app's GTK 4.22 / libadwaita 1.9
   # floor and ships JavaScriptCore 6, so the binary links the system libraries
-  # exactly like the glibc tarball links Ubuntu's. The container runs on the
+  # exactly like the Debian package links Debian's. The container runs on the
   # native arm64 runner; nothing is cross-compiled.
   musl:
     needs: version
@@ -562,7 +525,7 @@ jobs:
   # for their files; a pull request still builds but must not touch it, and a
   # version tag goes to `release` instead.
   publish:
-    needs: [version, tarball, deb, musl, flatpak, macos, windows]
+    needs: [version, deb, musl, flatpak, macos, windows]
     if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
@@ -593,7 +556,6 @@ jobs:
           for arch in arm64 x86_64; do
             mv "dist/puzzle-timer-$label$suffix-macos-$arch.dmg" "out/puzzle-timer$suffix-macos-$arch.dmg"
           done
-          mv "dist/puzzle-timer-$label$suffix-linux-aarch64.tar.gz" "out/puzzle-timer$suffix-linux-aarch64.tar.gz"
           mv "dist/puzzle-timer-$label$suffix-linux-x86_64.deb" "out/puzzle-timer$suffix-linux-x86_64.deb"
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.apk" "out/puzzle-timer$suffix-linux-aarch64-musl.apk"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer$suffix-windows-x86_64-setup.exe"
@@ -605,7 +567,6 @@ jobs:
             echo
             echo "The app reports its version as \`$label\`, and its files carry \`-nightly\` so they are not taken for a release."
             echo
-            echo "- \`puzzle-timer$suffix-linux-aarch64.tar.gz\` — the files it installs into \`/usr\`"
             echo "- \`puzzle-timer$suffix-linux-x86_64.deb\` — Debian x86_64 package (Debian testing/unstable)"
             echo "- \`puzzle-timer$suffix-linux-aarch64-musl.apk\` — Alpine Linux aarch64 package"
             echo "- \`puzzle-timer$suffix-linux-x86_64.flatpak\` and \`puzzle-timer$suffix-linux-aarch64.flatpak\` — \`flatpak install --user --bundle <file>\`"
@@ -628,7 +589,7 @@ jobs:
   # A `v*` tag: the same files, named after the version, with that version's
   # CHANGELOG section as the notes.
   release:
-    needs: [version, tarball, deb, musl, flatpak, macos, windows]
+    needs: [version, deb, musl, flatpak, macos, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -675,7 +636,6 @@ jobs:
           for arch in arm64 x86_64; do
             mv "dist/puzzle-timer-$label$suffix-macos-$arch.dmg" "out/puzzle-timer-$version-macos-$arch.dmg"
           done
-          mv "dist/puzzle-timer-$label$suffix-linux-aarch64.tar.gz" "out/puzzle-timer-$version-linux-aarch64.tar.gz"
           mv "dist/puzzle-timer-$label$suffix-linux-x86_64.deb" "out/puzzle-timer-$version-linux-x86_64.deb"
           mv "dist/puzzle-timer-$label$suffix-linux-aarch64-musl.apk" "out/puzzle-timer-$version-linux-aarch64-musl.apk"
           mv "dist/puzzle-timer-$label$suffix-windows-x86_64-setup.exe" "out/puzzle-timer-$version-windows-x86_64-setup.exe"

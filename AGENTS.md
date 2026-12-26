@@ -62,8 +62,9 @@ cutover and describe the Rust app; keep them in step by hand, not generated.
   **`libadwaita`** (not `gtk`/`adw`). `v1_10` is *not* a feature of
   libadwaita-rs 0.9.2; the app uses no 1.10-only accessor (`Adw.Sidebar` is
   1.9). The GTK feature is a build floor, not a used API: no 4.24-gated
-  symbol appears in `src/`, and CI builds the Linux tarball on Ubuntu 26.04,
-  whose GTK is 4.22. Windows CI uses gvsbuild's MSVC GTK/libadwaita runtime.
+  symbol appears in `src/`, and CI builds the Debian package on Debian testing
+  and the Alpine package on Alpine 3.24, both with GTK 4.22. Windows CI uses
+  gvsbuild's MSVC GTK/libadwaita runtime.
   Features are cumulative, so a newer system GTK is still fine.
 - **Scramble engine** JavaScriptCore 6 (`javascriptcoregtk-6.0`), through the
   eight-function FFI proven in `tools/rust-embed/probe-jsc`. **JSC is the
@@ -223,15 +224,15 @@ src/
   a tag without a section fails the `release` job instead of publishing
   commit subjects.
 - **CI builds Linux x86_64 and aarch64 natively** on the `ubuntu-26.04` and
-  `ubuntu-26.04-arm` runners: an aarch64 glibc tarball and Flatpaks for both,
-  a Debian x86_64 package in Debian testing, and an Alpine aarch64 package
-  inside an `alpine:3.24` container on the arm64 runner: no Arch Linux
-  container, no cross-compile. A separate native `windows-2025`
-  job publishes two x86_64 MSVC per-user installers: the default on V8 and the
-  `-lite` build on the in-box `chakra.dll`, both with gvsbuild. The glibc tarball inherits 26.04's glibc floor, while the
-  musl tarball links Alpine 3.24's system GTK 4.22, libadwaita 1.9 and
-  JavaScriptCore 6; lowering the `gtk4` feature below `v4_22` is what would let
-  an older distribution build them. Anything but a `v*` tag is a development
+  `ubuntu-26.04-arm` runners: Flatpaks for both, a Debian x86_64 package in
+  Debian testing, and an Alpine aarch64 package inside an `alpine:3.24`
+  container on the arm64 runner: no Arch Linux container, no cross-compile. A
+  separate native `windows-2025` job publishes two x86_64 MSVC per-user
+  installers: the default on V8 and the `-lite` build on the in-box
+  `chakra.dll`, both with gvsbuild. The Alpine package links Alpine 3.24's
+  system GTK 4.22, libadwaita 1.9 and JavaScriptCore 6; lowering the `gtk4`
+  feature below `v4_22` is what would let an older distribution build it.
+  Anything but a `v*` tag is a development
   build: its files carry `-nightly` and the app reports the label as its
   version, which the Flatpak receives through the manifest's `build-options.env`
   because `flatpak-builder` has no `--env`. Local Linux builds are untouched.
