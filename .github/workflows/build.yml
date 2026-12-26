@@ -263,7 +263,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /Users/runner/macports-opt-local.tar.gz
-          key: macports-${{ matrix.runner }}-mp2.12.7-libadwaita-${{ env.LIBADWAITA_VERSION }}-${{ hashFiles('packaging/macos/macports.txt') }}
+          key: macports-${{ matrix.runner }}-mp2.12.7-libadwaita-${{ env.LIBADWAITA_VERSION }}-${{ hashFiles('packaging/macos/macports.txt') }}-${{ hashFiles('packaging/macos/libadwaita-no-appstream.patch') }}
 
       - name: Unpack MacPorts cache
         if: matrix.package_manager == 'macports' && steps.macports-cache.outputs.cache-hit == 'true'
@@ -282,11 +282,14 @@ jobs:
           # libadwaita is built below rather than through MacPorts, so the
           # Intel app skips AppStream, graphviz and libicudata.
           sudo port install $ports
-          curl --fail --location --retry 3 -o /tmp/libadwaita.tar.xz \
-            "https://download.gnome.org/sources/libadwaita/1.9/libadwaita-${{ env.LIBADWAITA_VERSION }}.tar.xz"
+          curl --fail --location --retry 3 -o /tmp/libadwaita.tar.gz \
+            "https://github.com/GNOME/libadwaita/archive/refs/tags/${{ env.LIBADWAITA_VERSION }}.tar.gz"
           rm -rf /tmp/libadwaita-src /tmp/libadwaita-build
           mkdir -p /tmp/libadwaita-src
-          tar -C /tmp/libadwaita-src --strip-components=1 -xf /tmp/libadwaita.tar.xz
+          tar -C /tmp/libadwaita-src --strip-components=1 -xzf /tmp/libadwaita.tar.gz
+          # libadwaita 1.9 links AppStream only for its appdata-driven About
+          # constructors; the app builds its About dialog directly.
+          patch -d /tmp/libadwaita-src -p1 < packaging/macos/libadwaita-no-appstream.patch
           meson setup /tmp/libadwaita-build /tmp/libadwaita-src \
             --buildtype=release --prefix="${{ matrix.prefix }}" \
             -Dtests=false -Dexamples=false -Dvapi=false \
