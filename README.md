@@ -1,16 +1,11 @@
 # Puzzle Timer
 
-Puzzle Timer is a speed cubing timer, mainly targeting GNOME desktop and mobile
-platforms in Linux (Windows build also available thanks to rust), built with
-GTK4 and libadwaita. It is based on [csTimer] (https://www.cstimer.net/)'s
-capability to generate scrambles for 200+ puzzle types. The UI is also inspired
-by csTimer, but designed to blend in with GNOME's design language.
+Puzzle Timer is a speed cubing timer, mainly targeting GNOME desktop and mobile platforms in Linux, built with GTK4 and libadwaita. Windows and MacOS builds also available, but not focused.
+It depends on [csTimer](https://www.cstimer.net/)'s capability to generate scrambles for 200+ puzzle types. The UI is also inspired by csTimer, but designed to blend in with GNOME's design language.
 
-This app is currently in early development, and the code is written with the
-help of AI agents. See the [AI disclosure](#ai-disclosure) section for details.
+This app is currently in early development, and the code is written with the help of AI agents. See the [AI disclosure](#ai-disclosure) section for details.
 
-Since 0.4.0 the app is in Rust. There is a legacy Typescript version on the
-`legacy` branch and a Vala version only for purpose of comparison.
+Since 0.4.0 the app is in Rust. There is a legacy Typescript version on the `legacy` branch and a Vala version only for purpose of comparison.
 
 ![Puzzle Timer's main window](docs/desktop-main-window.png)
 
