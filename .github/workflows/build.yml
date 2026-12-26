@@ -79,6 +79,8 @@ jobs:
   # 13 trixie is too old for the app's GTK floor. The container runs on the
   # native x86_64 runner; nothing is cross-compiled.
   deb:
+    # Temporarily disabled while the macOS build changes are validated.
+    if: ${{ false }}
     needs: version
     runs-on: ubuntu-26.04
     steps:
@@ -131,6 +133,8 @@ jobs:
   # exactly like the Debian package links Debian's. The container runs on the
   # native arm64 runner; nothing is cross-compiled.
   musl:
+    # Temporarily disabled while the macOS build changes are validated.
+    if: ${{ false }}
     needs: version
     runs-on: ubuntu-26.04-arm
     steps:
@@ -177,6 +181,8 @@ jobs:
           if-no-files-found: error
 
   flatpak:
+    # Temporarily disabled while the macOS build changes are validated.
+    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -236,6 +242,7 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
+      LIBADWAITA_VERSION: 1.9.3
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -250,21 +257,58 @@ jobs:
           pkg-config --modversion gtk4 libadwaita-1
           msgfmt --version
 
-      - name: Install MacPorts and dependencies
+      - name: Cache MacPorts dependencies
+        id: macports-cache
         if: matrix.package_manager == 'macports'
+        uses: actions/cache@v4
+        with:
+          path: /Users/runner/macports-opt-local.tar.gz
+          key: macports-${{ matrix.runner }}-mp2.12.7-libadwaita-${{ env.LIBADWAITA_VERSION }}-${{ hashFiles('packaging/macos/macports.txt') }}
+
+      - name: Unpack MacPorts cache
+        if: matrix.package_manager == 'macports' && steps.macports-cache.outputs.cache-hit == 'true'
+        run: sudo tar -C /opt -xzf /Users/runner/macports-opt-local.tar.gz
+
+      - name: Install MacPorts and dependencies
+        if: matrix.package_manager == 'macports' && steps.macports-cache.outputs.cache-hit != 'true'
         run: |
           curl --fail --location --retry 3 -o /tmp/MacPorts.pkg \
             https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg
           sudo installer -pkg /tmp/MacPorts.pkg -target /
+          export PATH="${{ matrix.prefix }}/bin:${{ matrix.prefix }}/sbin:$PATH"
+          export PKG_CONFIG_PATH="${{ matrix.prefix }}/lib/pkgconfig"
+          sudo port -v selfupdate
+          ports=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' packaging/macos/macports.txt | tr '\n' ' ')
+          # libadwaita is built below rather than through MacPorts, so the
+          # Intel app skips AppStream, graphviz and libicudata.
+          sudo port install $ports
+          curl --fail --location --retry 3 -o /tmp/libadwaita.tar.xz \
+            "https://download.gnome.org/sources/libadwaita/1.9/libadwaita-${{ env.LIBADWAITA_VERSION }}.tar.xz"
+          rm -rf /tmp/libadwaita-src /tmp/libadwaita-build
+          mkdir -p /tmp/libadwaita-src
+          tar -C /tmp/libadwaita-src --strip-components=1 -xf /tmp/libadwaita.tar.xz
+          meson setup /tmp/libadwaita-build /tmp/libadwaita-src \
+            --buildtype=release --prefix="${{ matrix.prefix }}" \
+            -Dtests=false -Dexamples=false -Dvapi=false \
+            -Dintrospection=disabled -Ddocumentation=false
+          ninja -C /tmp/libadwaita-build
+          sudo env PATH="$PATH" meson install -C /tmp/libadwaita-build
+          sudo install_name_tool -id "${{ matrix.prefix }}/lib/libadwaita-1.0.dylib" \
+            "${{ matrix.prefix }}/lib/libadwaita-1.0.dylib"
+          sudo rm -rf /opt/local/var/macports/build \
+            /opt/local/var/macports/distfiles \
+            /opt/local/var/macports/software \
+            /opt/local/var/macports/sources
+          sudo tar -C /opt -czf - local > /Users/runner/macports-opt-local.tar.gz
+
+      - name: Configure MacPorts environment
+        if: matrix.package_manager == 'macports'
+        run: |
           echo "${{ matrix.prefix }}/bin" >> "$GITHUB_PATH"
           echo "${{ matrix.prefix }}/sbin" >> "$GITHUB_PATH"
           echo "PKG_CONFIG_PATH=${{ matrix.prefix }}/lib/pkgconfig" >> "$GITHUB_ENV"
           export PATH="${{ matrix.prefix }}/bin:${{ matrix.prefix }}/sbin:$PATH"
-          sudo port -v selfupdate
-          sudo port install \
-            cairo +quartz pango +quartz gtk4 +quartz libadwaita \
-            adwaita-icon-theme meson desktop-file-utils gettext pkgconfig \
-            ninja dylibbundler
+          export PKG_CONFIG_PATH="${{ matrix.prefix }}/lib/pkgconfig"
           pkg-config --modversion gtk4 libadwaita-1
           msgfmt --version
 
@@ -275,7 +319,8 @@ jobs:
       - name: Test and sweep every scramble type
         run: |
           cargo test --locked
-          sweep=$(cargo run --locked --release --bin scramble_sweep)
+          meson setup builddir --buildtype=release --prefix=/usr/local
+          sweep=$(cargo run --locked --release --target-dir builddir/target --bin scramble_sweep)
           echo "$sweep"
           if [[ "$sweep" != *"OK=206 empty=0 images=177 failures=0 total=206"* ]]; then
             echo "The scramble engine did not pass the 206-type scramble sweep" >&2
@@ -286,7 +331,6 @@ jobs:
         run: |
           label="${{ needs.version.outputs.label }}"
           suffix="${{ needs.version.outputs.suffix }}"
-          meson setup builddir --buildtype=release --prefix=/usr/local
           DESTDIR="$PWD/stage/puzzle-timer" meson install -C builddir
           sh packaging/macos/bundle.sh "$label" "$suffix" \
             "$PWD/stage/puzzle-timer/usr/local" "$PWD" \
@@ -303,6 +347,8 @@ jobs:
   # fraction of the size but pays a lazy-JIT spike on the first use of a type
   # (RUST-PORT.md §11).
   windows:
+    # Temporarily disabled while the macOS build changes are validated.
+    if: ${{ false }}
     needs: version
     strategy:
       fail-fast: false
@@ -523,8 +569,9 @@ jobs:
   # for their files; a pull request still builds but must not touch it, and a
   # version tag goes to `release` instead.
   publish:
+    # Temporarily disabled while the macOS build changes are validated.
+    if: ${{ false && github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
     needs: [version, deb, musl, flatpak, macos, windows]
-    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write # create and replace the release
@@ -583,8 +630,9 @@ jobs:
   # A `v*` tag: the same files, named after the version, with that version's
   # CHANGELOG section as the notes.
   release:
+    # Temporarily disabled while the macOS build changes are validated.
+    if: ${{ false && startsWith(github.ref, 'refs/tags/v') }}
     needs: [version, deb, musl, flatpak, macos, windows]
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write

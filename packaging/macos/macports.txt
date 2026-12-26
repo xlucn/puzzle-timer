@@ -1,0 +1,14 @@
+# MacPorts ports installed by the Intel macOS runner. libadwaita is built
+# from source separately, without AppStream, so its graphviz/gd2/appstream
+# dependency chain and the libicudata dependency are not pulled in.
+cairo +quartz
+pango +quartz
+gtk4 +quartz
+adwaita-icon-theme
+meson
+desktop-file-utils
+gettext
+pkgconfig
+ninja
+dylibbundler
+sassc
