@@ -44,10 +44,19 @@ if [ -d "$runtime_prefix/share/glib-2.0/schemas" ]; then
     cp -R -L "$runtime_prefix/share/glib-2.0/schemas" "$resources/share/glib-2.0/"
 fi
 # Merge the app's icons into the bundled hicolor theme, where XDG_DATA_DIRS
-# finds them, instead of keeping a second unreferenced icons directory.
+# finds them, instead of keeping a second unreferenced icons directory. The
+# package manager's icon-theme.cache only knows its own icons, so refresh it
+# after adding ours (or remove it and let GTK scan the theme).
 if [ -d "$prefix/share/icons/hicolor" ]; then
     mkdir -p "$resources/share/icons/hicolor"
     cp -R -L "$prefix/share/icons/hicolor/." "$resources/share/icons/hicolor/"
+fi
+icon_cache="$resources/share/icons/hicolor/icon-theme.cache"
+if [ -x "$runtime_prefix/bin/gtk4-update-icon-cache" ]; then
+    "$runtime_prefix/bin/gtk4-update-icon-cache" -q -t -f \
+        "$resources/share/icons/hicolor"
+else
+    rm -f "$icon_cache"
 fi
 # The Adwaita cursor theme is X11-only; macOS uses native cursors. It is
 # 19 MB on arm64 and 32 MB on x86_64. Windows drops the same directory.
