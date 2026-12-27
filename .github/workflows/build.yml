@@ -260,7 +260,7 @@ jobs:
       - name: Cache MacPorts dependencies
         id: macports-cache
         if: matrix.package_manager == 'macports'
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: /Users/runner/macports-opt-local.tar.gz
           key: macports-${{ matrix.runner }}-mp2.12.7-libadwaita-${{ env.LIBADWAITA_VERSION }}-${{ hashFiles('packaging/macos/macports.txt') }}-${{ hashFiles('packaging/macos/libadwaita-no-appstream.patch') }}
