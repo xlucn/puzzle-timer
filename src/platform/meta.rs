@@ -123,11 +123,11 @@ fn render_section(section: &str) -> Option<String> {
 
     for line in section.lines() {
         let text = line.trim();
-        if text.starts_with("### ") {
-            // Keep a Changelog's categories (Added / Changed / …) are document
-            // scaffolding: the bullets carry the meaning, and Adw has no
-            // headings.
+        if let Some(heading) = text.strip_prefix("### ") {
+            // Adw has no heading element in AppStream descriptions; keep the
+            // category visible as emphasised text above its list.
             flush(&mut items, &mut paragraph, &mut out);
+            out.push(format!("<p><em>{}</em></p>", inline(heading)));
         } else if let Some(item) = text.strip_prefix("- ") {
             flush_paragraph(&mut paragraph, &mut out);
             items.push(item.to_string());
@@ -269,6 +269,7 @@ A paragraph that introduces the release.
         let html = render_section(HARD_WRAPPED).expect("release notes");
         assert!(html.contains("<ul>"));
         assert!(html.contains("<p>"));
+        assert!(html.contains("<p><em>Added</em></p>"));
         assert!(!html.contains("###"), "a heading leaked into the notes");
         assert!(!html.contains("**"));
         assert!(!html.contains("```"));
