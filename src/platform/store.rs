@@ -24,12 +24,12 @@
 //! Writes are atomic — the bytes go to a unique sibling temp file first and
 //! are renamed over the target, so a crash mid-write can never truncate a
 //! session or make two writers share a temp path. Solves are
-//! also queued: [`Store::schedule_save`] snapshots the solves and
-//! [`Store::flush`] serialises and writes whatever is pending, so a solve
-//! every few seconds does not deserve a write each time and a solve recorded a
-//! millisecond before quitting still survives. Saves are tracked per file, so
-//! switching sessions cannot make one session's queued write land in another's
-//! file.
+//! also queued: [`Store::schedule_save`] / [`Store::schedule_session_save`]
+//! record what needs writing and [`Store::flush`] serialises and writes
+//! whatever is pending, so a solve every few seconds does not deserve a write
+//! each time and a solve recorded a millisecond before quitting still
+//! survives. Saves are tracked per file, so switching sessions cannot make one
+//! session's queued write land in another's file.
 //!
 //! A file that cannot be parsed is moved aside (`*.corrupt-<timestamp>`) and
 //! reported instead of being overwritten — losing a whole session silently
@@ -41,6 +41,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -162,12 +163,19 @@ pub struct PreferencesResult {
     pub notice: Option<String>,
 }
 
+/// A session file waiting to be written. The UI state can hand over its shared
+/// session so a debounced save reads the latest solves at flush time instead of
+/// copying the whole session on every change.
+enum PendingSave {
+    Solves(Vec<Solve>),
+    Session(Weak<RefCell<crate::core::session::Session>>),
+}
+
 /// The store for one XDG data home.
 pub struct Store {
     data_home: PathBuf,
-    /// Absolute file path → a snapshot of the solves from the change that
-    /// scheduled the save, one entry per file with an unsaved change.
-    pending: HashMap<PathBuf, Vec<Solve>>,
+    /// Absolute file path → the pending save for that session.
+    pending: HashMap<PathBuf, PendingSave>,
     /// Files that could not be read or moved aside. Writing over them would
     /// destroy data this run never managed to load.
     protected: RefCell<HashSet<PathBuf>>,
@@ -532,13 +540,8 @@ impl Store {
         self.write_atomically(&self.preferences_path(), &data, "preferences")
     }
 
-    /// Snapshot the solves now, serialise and write on the next
-    /// [`Store::flush`] — keyed by session id, so the queued state belongs to
-    /// the session it came from even if another one is active by the time the
-    /// UI's timer fires. The snapshot matters: the session keeps changing
-    /// while the clock runs, and the JSON that gets written must describe the
-    /// state the listener saw, while a burst of changes only pays for one
-    /// serialisation at flush.
+    /// Queue a save from a solve slice, copying it for later. Kept for callers
+    /// that do not own a shared [`Session`](crate::core::session::Session).
     pub fn schedule_save(&mut self, id: &str, solves: &[Solve]) {
         let file = match self.session_file_path(id) {
             Ok(file) => file,
@@ -547,7 +550,28 @@ impl Store {
                 return;
             }
         };
-        self.pending.insert(file, solves.to_vec());
+        self.pending
+            .insert(file, PendingSave::Solves(solves.to_vec()));
+    }
+
+    /// Queue a save backed by the live shared session. [`Store::flush`] reads
+    /// the current solves then, so a burst of changes pays for neither a copy
+    /// per change nor a JSON snapshot per change. Keyed by file path, so the
+    /// queued write still belongs to its own session after a switch.
+    pub fn schedule_session_save(
+        &mut self,
+        id: &str,
+        session: &Rc<RefCell<crate::core::session::Session>>,
+    ) {
+        let file = match self.session_file_path(id) {
+            Ok(file) => file,
+            Err(message) => {
+                eprintln!("[store] {message}");
+                return;
+            }
+        };
+        self.pending
+            .insert(file, PendingSave::Session(Rc::downgrade(session)));
     }
 
     /// Whether anything is queued — the UI's debounce timer can stop when not.
@@ -561,18 +585,30 @@ impl Store {
     pub fn flush(&mut self) -> bool {
         let writes = std::mem::take(&mut self.pending);
         let mut all_saved = true;
-        for (file, solves) in writes {
-            let Some(data) = document(&SessionFile {
-                version: SESSION_FILE_VERSION,
-                solves: &solves,
-            }) else {
+        for (file, pending) in writes {
+            let data = match &pending {
+                PendingSave::Solves(solves) => document(&SessionFile {
+                    version: SESSION_FILE_VERSION,
+                    solves,
+                }),
+                PendingSave::Session(session) => {
+                    let Some(session) = session.upgrade() else {
+                        continue;
+                    };
+                    document(&SessionFile {
+                        version: SESSION_FILE_VERSION,
+                        solves: session.borrow().solves(),
+                    })
+                }
+            };
+            let Some(data) = data else {
                 all_saved = false;
-                self.pending.insert(file, solves);
+                self.pending.insert(file, pending);
                 continue;
             };
             if !self.write_atomically(&file, &data, "session data") {
                 all_saved = false;
-                self.pending.insert(file, solves);
+                self.pending.insert(file, pending);
             }
         }
         all_saved
@@ -1329,6 +1365,30 @@ mod tests {
         let files = files_in_sessions_dir(&store);
         assert!(files.contains(&"practice.json".to_string()));
         assert!(!files.contains(&"practice.json.tmp".to_string())); // renamed
+    }
+
+    #[test]
+    fn a_scheduled_shared_session_writes_its_latest_solves_at_flush() {
+        let (_home, mut store) = store();
+        let session = Rc::new(RefCell::new(crate::core::session::Session::new(vec![
+            solve(1),
+        ])));
+        store.schedule_session_save("default", &session);
+        session
+            .borrow_mut()
+            .add(crate::core::session::NewSolve::new(
+                2_000.0,
+                "R U R'",
+                "333",
+                1_700_000_000_000.0,
+            ));
+
+        assert!(store.flush());
+        let loaded = store.load_session("default");
+        assert_eq!(loaded.notice, None);
+        let ids: Vec<u64> = loaded.solves.iter().map(|solve| solve.id).collect();
+        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(loaded.solves[1].time_ms, 2_000.0);
     }
 
     #[test]

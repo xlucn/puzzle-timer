@@ -210,9 +210,12 @@ impl AppState {
         let clock = Rc::clone(&self.save_clock);
         let notices = Rc::clone(&self.notices);
         let save_id = id.to_string();
-        session.borrow_mut().subscribe(move |_change, solves| {
-            store.borrow_mut().schedule_save(&save_id, solves);
-            arm_save(&store, &clock, &notices);
+        let weak = Rc::downgrade(&session);
+        session.borrow_mut().subscribe(move |_change, _solves| {
+            if let Some(session) = weak.upgrade() {
+                store.borrow_mut().schedule_session_save(&save_id, &session);
+                arm_save(&store, &clock, &notices);
+            }
         });
 
         self.sessions
@@ -231,16 +234,17 @@ impl AppState {
         let clock = Rc::clone(&self.save_clock);
         let notices = Rc::clone(&self.notices);
         let save_id = id.to_string();
-        // Seeding does not emit a Session change, so queue the imported solves
-        // explicitly: otherwise they would only reach disk if the user later
-        // edited that session.
-        store
-            .borrow_mut()
-            .schedule_save(&save_id, session.borrow().solves());
+        // Seeding does not emit a Session change, so queue it explicitly:
+        // otherwise the imported solves would only reach disk if the user
+        // later edited that session.
+        store.borrow_mut().schedule_session_save(&save_id, &session);
         arm_save(&store, &clock, &notices);
-        session.borrow_mut().subscribe(move |_change, solves| {
-            store.borrow_mut().schedule_save(&save_id, solves);
-            arm_save(&store, &clock, &notices);
+        let weak = Rc::downgrade(&session);
+        session.borrow_mut().subscribe(move |_change, _solves| {
+            if let Some(session) = weak.upgrade() {
+                store.borrow_mut().schedule_session_save(&save_id, &session);
+                arm_save(&store, &clock, &notices);
+            }
         });
         self.sessions.borrow_mut().insert(id.to_string(), session);
     }
