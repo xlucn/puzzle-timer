@@ -27,6 +27,7 @@ const AO5: (f64, f64, f64, f64) = (0.87, 0.12, 0.16, 1.0);
 const AO12: (f64, f64, f64, f64) = (0.1, 0.45, 0.82, 1.0);
 const BAR: (f64, f64, f64, f64) = (0.21, 0.52, 0.89, 0.8);
 const GRID: (f64, f64, f64, f64) = (0.5, 0.5, 0.5, 0.18);
+const AXIS_TICK: (f64, f64, f64, f64) = (0.5, 0.5, 0.5, 0.35);
 
 fn set_source(cr: &gtk::cairo::Context, (red, green, blue, alpha): (f64, f64, f64, f64)) {
     cr.set_source_rgba(red, green, blue, alpha);
@@ -71,8 +72,9 @@ fn axis_time_label(ms: f64, step_ms: f64) -> String {
 }
 
 /// One chart: an optional y-label rail on the left, a `DrawingArea` that takes
-/// the remaining width, and a three-cell x-label row underneath. No ticks
-/// means no rail and no grid lines — the plot starts at the card's edge.
+/// the remaining width, and a three-cell x-label row underneath. No y ticks
+/// means no rail and no grid lines — the plot starts at the card's edge. Small
+/// marks below the plot anchor each non-empty x label to its position.
 fn chart_frame(
     name: &str,
     ticks: Vec<YTick>,
@@ -128,6 +130,12 @@ fn chart_frame(
         .build();
     {
         let ticks: Vec<f64> = ticks.iter().map(|tick| tick.y).collect();
+        let x_tick_positions: Vec<f64> = x_labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| !label.is_empty())
+            .map(|(index, _)| index as f64 / (x_labels.len() - 1) as f64)
+            .collect();
         area.set_draw_func(move |_area, cr, width, height| {
             let plot = Plot {
                 left: PADDING_SIDE,
@@ -146,6 +154,14 @@ fn chart_frame(
                 let _ = cr.stroke();
             }
             draw(cr, &plot);
+
+            set_source(cr, AXIS_TICK);
+            for x in &x_tick_positions {
+                let pixel = plot.left + x * (plot.right - plot.left);
+                cr.move_to(pixel, plot.bottom);
+                cr.line_to(pixel, plot.bottom + 4.0);
+                let _ = cr.stroke();
+            }
         });
     }
 
@@ -222,15 +238,16 @@ pub fn histogram_chart(histogram: &Histogram) -> gtk::Widget {
         })
         .collect();
 
-    let middle = &histogram.bins[(histogram.bins.len() - 1) / 2];
+    let first_ms = histogram.bins[0].start_ms;
+    let last_ms = histogram.bins[histogram.bins.len() - 1].end_ms;
     let x_labels = [
-        format_time(histogram.bins[0].start_ms, false),
+        format_time(first_ms, false),
         if histogram.bins.len() > 1 {
-            format_time(middle.start_ms, false)
+            format_time(first_ms + (last_ms - first_ms) / 2.0, false)
         } else {
             String::new()
         },
-        format_time(histogram.bins[histogram.bins.len() - 1].end_ms, false),
+        format_time(last_ms, false),
     ];
 
     let bins: Vec<(f64, usize)> = histogram
