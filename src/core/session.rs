@@ -157,8 +157,18 @@ type Listener = Box<dyn FnMut(&SessionChange, &[Solve])>;
 pub struct Session {
     items: Vec<Solve>,
     next_id: u64,
+    /// True once the id counter wrapped (or was loaded at `u64::MAX`), so
+    /// `allocate_id` has to scan for a free id instead of trusting `next_id`.
+    scan_ids: bool,
     listeners: Vec<(ListenerId, Listener)>,
     next_listener_id: ListenerId,
+}
+
+fn advance_id(counter: &mut u64, scan: &mut bool) {
+    if *counter == u64::MAX {
+        *scan = true;
+    }
+    *counter = counter.wrapping_add(1);
 }
 
 impl Default for Session {
@@ -174,6 +184,7 @@ impl Session {
     pub fn new(mut initial: Vec<Solve>) -> Self {
         let max_id = initial.iter().map(|solve| solve.id).max().unwrap_or(0);
         let mut next_id = max_id.checked_add(1).unwrap_or(0);
+        let mut scan_ids = max_id == u64::MAX;
         let mut reserved: HashSet<u64> = initial.iter().map(|solve| solve.id).collect();
         let mut seen: HashSet<u64> = HashSet::with_capacity(initial.len());
         for solve in &mut initial {
@@ -181,24 +192,36 @@ impl Session {
                 continue;
             }
             while reserved.contains(&next_id) || seen.contains(&next_id) {
-                next_id = next_id.wrapping_add(1);
+                advance_id(&mut next_id, &mut scan_ids);
             }
             solve.id = next_id;
             seen.insert(next_id);
             reserved.insert(next_id);
-            next_id = next_id.wrapping_add(1);
+            advance_id(&mut next_id, &mut scan_ids);
         }
         Self {
             items: initial,
             next_id,
+            scan_ids,
             listeners: Vec::new(),
             next_listener_id: 1,
         }
     }
 
-    /// Next unused solve id. The normal path is monotonic; the scan guards the
-    /// `u64::MAX` boundary loaded from a hand-edited file.
+    /// Next unused solve id. The normal path trusts the invariant that
+    /// `next_id` is above every existing id and is O(1); the scan guards the
+    /// `u64::MAX`/wrap case from a hand-edited file or a restored id.
     fn allocate_id(&mut self) -> u64 {
+        if !self.scan_ids {
+            let candidate = self.next_id;
+            if candidate == u64::MAX {
+                self.next_id = 0;
+                self.scan_ids = true;
+            } else {
+                self.next_id = candidate + 1;
+            }
+            return candidate;
+        }
         loop {
             let candidate = self.next_id;
             self.next_id = self.next_id.wrapping_add(1);
@@ -277,9 +300,11 @@ impl Session {
 
         let position = removed.position.min(self.items.len());
         // An id from before a restart can exceed this run's counter. At the
-        // `u64::MAX` boundary leave the counter alone; `allocate_id` skips
-        // occupied ids if the wrapped candidate is taken.
-        if let Some(next) = removed.solve.id.checked_add(1) {
+        // `u64::MAX` boundary leave the counter alone and make `allocate_id`
+        // scan so the restored id cannot be handed out again.
+        if removed.solve.id == u64::MAX {
+            self.scan_ids = true;
+        } else if let Some(next) = removed.solve.id.checked_add(1) {
             if removed.solve.id >= self.next_id && next > self.next_id {
                 self.next_id = next;
             }
@@ -552,6 +577,39 @@ mod tests {
         });
         assert_eq!(ids(&session), vec![42]);
         assert_eq!(session.add(fresh(1_000.0)).id, 43);
+    }
+
+    #[test]
+    fn keeps_allocating_unique_ids_across_the_u64_max_wrap() {
+        let mut session = Session::new(vec![stored(u64::MAX - 1)]);
+        assert_eq!(session.add(fresh(1_000.0)).id, u64::MAX);
+        assert_eq!(session.add(fresh(2_000.0)).id, 0);
+        assert_eq!(session.add(fresh(3_000.0)).id, 1);
+    }
+
+    #[test]
+    fn does_not_hand_out_a_restored_u64_max_id_again() {
+        let mut session = Session::new(vec![stored(u64::MAX - 1)]);
+        assert_eq!(
+            session.restore(RemovedSolve {
+                solve: stored(u64::MAX),
+                position: 0,
+            }),
+            Some(stored(u64::MAX))
+        );
+        let added = session.add(fresh(1_000.0));
+        assert_eq!(added.id, 0);
+        let mut ids = ids(&session);
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), session.len());
+    }
+
+    #[test]
+    fn starts_scanning_after_loading_a_u64_max_id() {
+        let mut session = Session::new(vec![stored(u64::MAX)]);
+        assert_eq!(session.add(fresh(1_000.0)).id, 0);
+        assert_eq!(session.add(fresh(2_000.0)).id, 1);
     }
 
     #[test]
