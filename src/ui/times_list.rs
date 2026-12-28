@@ -25,7 +25,7 @@ use crate::core::time::{format_average, format_solve};
 /// need, computed once per rebuild instead of once per bind.
 struct Row {
     id: u64,
-    number: usize,
+    number: String,
     time: String,
     ao5: String,
     ao12: String,
@@ -56,7 +56,7 @@ impl Rows {
             .rev()
             .map(|(index, solve)| Row {
                 id: solve.id,
-                number: index + 1,
+                number: (index + 1).to_string(),
                 time: format_solve(solve.time_ms, solve.penalty),
                 ao5: average_text(ao5[index]),
                 ao12: average_text(ao12[index]),
@@ -73,7 +73,7 @@ fn column(
     title: &str,
     rows: &Rc<std::cell::RefCell<Rows>>,
     classes: &'static [&'static str],
-    text: fn(&Row) -> String,
+    text: fn(&Row) -> &str,
 ) -> gtk::ColumnViewColumn {
     let factory = gtk::SignalListItemFactory::new();
 
@@ -82,7 +82,11 @@ fn column(
             return;
         };
         cell.set_child(Some(
-            &gtk::Label::builder().xalign(0.0).hexpand(true).build(),
+            &gtk::Label::builder()
+                .xalign(0.0)
+                .hexpand(true)
+                .css_classes(classes)
+                .build(),
         ));
     });
 
@@ -105,8 +109,7 @@ fn column(
         let Some(row) = rows.at(position as usize) else {
             return;
         };
-        label.set_label(&text(row));
-        label.set_css_classes(classes);
+        label.set_label(text(row));
     });
 
     factory.connect_teardown(move |_, object| {
@@ -152,15 +155,15 @@ impl TimesList {
         view.set_show_row_separators(true);
 
         let number_column = column("#", &rows, &["caption", "dim-label", "numeric"], |row| {
-            row.number.to_string()
+            row.number.as_str()
         });
-        let time_column = column("time", &rows, &["numeric"], |row| row.time.clone());
+        let time_column = column("time", &rows, &["numeric"], |row| row.time.as_str());
         time_column.set_title(Some(&t0(MessageKey::ListTime)));
         let ao5_column = column("ao5", &rows, &["dim-label", "numeric"], |row| {
-            row.ao5.clone()
+            row.ao5.as_str()
         });
         let ao12_column = column("ao12", &rows, &["dim-label", "numeric"], |row| {
-            row.ao12.clone()
+            row.ao12.as_str()
         });
         for expand in [&time_column, &ao5_column, &ao12_column] {
             expand.set_expand(true);
