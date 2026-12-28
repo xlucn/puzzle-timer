@@ -9,7 +9,7 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 
 use crate::core::charts::{Histogram, Trend};
-use crate::core::i18n::{MessageKey, t0};
+use crate::core::i18n::{MessageKey, format_count, t0};
 use crate::core::stats::StatKind;
 use crate::core::time::format_time;
 
@@ -208,17 +208,19 @@ fn legend_item(label: MessageKey, swatch: &str) -> gtk::Box {
     item
 }
 
-/// Time-distribution bars. Heights are relative to the busiest bin, so the y
-/// axis carries no labels: the shape is the point, and dropping the rail gives
-/// the bars the full card width.
+/// Time-distribution bars over solve time, with the solve-count axis on the
+/// left. Heights are relative to the top count tick, which is the busiest bin
+/// rounded up to a whole step.
 pub fn histogram_chart(histogram: &Histogram) -> gtk::Widget {
-    let max_count = histogram
-        .bins
+    let max_count = histogram.plot_max_count as f64;
+    let ticks: Vec<YTick> = histogram
+        .ticks
         .iter()
-        .map(|bin| bin.count)
-        .max()
-        .unwrap_or(1)
-        .max(1) as f64;
+        .map(|tick| YTick {
+            label: format_count(tick.count as f64),
+            y: tick.y,
+        })
+        .collect();
 
     let middle = &histogram.bins[(histogram.bins.len() - 1) / 2];
     let x_labels = [
@@ -237,7 +239,7 @@ pub fn histogram_chart(histogram: &Histogram) -> gtk::Widget {
         .map(|bin| (bin.start_ms, bin.count))
         .collect();
 
-    chart_frame("histogram-chart", Vec::new(), x_labels, move |cr, plot| {
+    chart_frame("histogram-chart", ticks, x_labels, move |cr, plot| {
         let width = plot.right - plot.left;
         let height = plot.bottom - plot.top;
         let slot = width / bins.len() as f64;

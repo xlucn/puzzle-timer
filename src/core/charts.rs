@@ -92,6 +92,13 @@ pub struct HistogramBin {
     pub cumulative: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HistogramTick {
+    pub count: usize,
+    /// Vertical position, 0 at the bottom of the plot and 1 at the top.
+    pub y: f64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Histogram {
     pub bins: Vec<HistogramBin>,
@@ -99,6 +106,61 @@ pub struct Histogram {
     /// Finite solves represented by the bins.
     pub total: usize,
     pub dnf_count: usize,
+    /// Top of the count axis: the busiest bin rounded up to a whole tick.
+    pub plot_max_count: usize,
+    /// Count ticks, bottom to top.
+    pub ticks: Vec<HistogramTick>,
+}
+
+/// A 1, 2 or 5 times a power of ten count-axis step giving roughly five
+/// intervals from zero to `max_count`.
+fn count_step(max_count: usize) -> usize {
+    let max_count = max_count.max(1);
+    let target = max_count.div_ceil(5);
+    let mut magnitude = 1usize;
+    loop {
+        for factor in [1usize, 2, 5] {
+            let Some(step) = magnitude.checked_mul(factor) else {
+                return magnitude;
+            };
+            if step >= target {
+                return step;
+            }
+        }
+        let Some(next) = magnitude.checked_mul(10) else {
+            return magnitude;
+        };
+        magnitude = next;
+    }
+}
+
+/// The count axis and its ticks. The top tick is the busiest bin rounded up to
+/// the step, so the bars never cross the highest grid line.
+fn count_ticks(max_count: usize) -> (usize, Vec<HistogramTick>) {
+    let max_count = max_count.max(1);
+    let step = count_step(max_count);
+    let intervals = max_count.div_ceil(step);
+    let (plot_max_count, counts): (usize, Vec<usize>) = match step.checked_mul(intervals) {
+        Some(axis_max) => (
+            axis_max,
+            (0..=intervals).map(|index| index * step).collect(),
+        ),
+        None => {
+            // Only reachable near `usize::MAX`, where rounding the top up
+            // would overflow: keep the real maximum as the last tick.
+            let mut counts: Vec<usize> = (0..intervals).map(|index| index * step).collect();
+            counts.push(max_count);
+            (max_count, counts)
+        }
+    };
+    let ticks = counts
+        .into_iter()
+        .map(|count| HistogramTick {
+            count,
+            y: count as f64 / plot_max_count as f64,
+        })
+        .collect();
+    (plot_max_count, ticks)
 }
 
 /// Count finite times into equal bins. The bins run from the bin containing
@@ -161,11 +223,15 @@ pub fn histogram(times: &[f64]) -> Option<Histogram> {
             cumulative,
         });
     }
+    let max_count = bins.iter().map(|bin| bin.count).max().unwrap_or(1);
+    let (plot_max_count, ticks) = count_ticks(max_count);
     Some(Histogram {
         bins,
         step_ms,
         total,
         dnf_count,
+        plot_max_count,
+        ticks,
     })
 }
 
@@ -406,6 +472,31 @@ mod tests {
         );
         assert_eq!(chart.total, 1);
         assert_eq!(chart.dnf_count, 2);
+    }
+
+    #[test]
+    fn histogram_has_a_nice_count_axis_from_zero_to_the_rounded_maximum() {
+        // Seven solves in one bin → top rounds from 7 to 8 in steps of 2.
+        let chart = histogram(&[1_000.0; 7]).expect("finite solves");
+        assert_eq!(chart.plot_max_count, 8);
+        let ticks: Vec<(usize, f64)> = chart
+            .ticks
+            .iter()
+            .map(|tick| (tick.count, tick.y))
+            .collect();
+        assert_eq!(
+            ticks,
+            vec![(0, 0.0), (2, 0.25), (4, 0.5), (6, 0.75), (8, 1.0),]
+        );
+    }
+
+    #[test]
+    fn histogram_count_axis_survives_the_largest_count() {
+        let (plot_max_count, ticks) = count_ticks(usize::MAX);
+        assert_eq!(plot_max_count, usize::MAX);
+        assert_eq!(ticks.first().expect("zero tick").count, 0);
+        assert_eq!(ticks.last().expect("top tick").count, usize::MAX);
+        assert_eq!(ticks.last().expect("top tick").y, 1.0);
     }
 
     #[test]
