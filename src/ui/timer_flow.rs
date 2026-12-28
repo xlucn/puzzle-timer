@@ -21,7 +21,7 @@ impl App {
         let request = self.feed.borrow_mut().advance();
         self.dispatch(request);
         self.render_feed();
-        self.refresh_solves();
+        self.refresh_appended_solve();
     }
 
     pub(super) fn tick(&self) {

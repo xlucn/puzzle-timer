@@ -36,6 +36,22 @@ impl App {
         self.strip.refresh(session.solves());
     }
 
+    /// One solve was appended: update only its row and the averages strip.
+    pub(super) fn refresh_appended_solve(&self) {
+        let session = self.state.active_session();
+        let session = session.borrow();
+        self.times.append(session.solves());
+        self.strip.refresh(session.solves());
+    }
+
+    /// Penalties changed on `ids`: recompute the affected rows and the strip.
+    pub(super) fn refresh_penalty_change(&self, ids: &[u64]) {
+        let session = self.state.active_session();
+        let session = session.borrow();
+        self.times.update_penalties(session.solves(), ids);
+        self.strip.refresh(session.solves());
+    }
+
     pub(super) fn delete_solves(&self, solves: Vec<Solve>) {
         let session_id = self.state.active_id();
         let session = self.state.session(&session_id);
@@ -113,11 +129,11 @@ impl App {
         {
             let session = self.state.active_session();
             let mut session = session.borrow_mut();
-            for id in ids {
+            for &id in &ids {
                 session.set_penalty(id, penalty);
             }
         }
-        self.refresh_solves();
+        self.refresh_penalty_change(&ids);
     }
 
     /// The selection when exactly one row is on it, else the newest solve: the
@@ -168,7 +184,9 @@ impl App {
                         session.set_penalty(solve.id, penalty);
                         session.set_comment(solve.id, comment);
                     }
-                    app.refresh_solves();
+                    if app.state.active_id() == session_id {
+                        app.refresh_penalty_change(&[solve.id]);
+                    }
                 });
             }
         });

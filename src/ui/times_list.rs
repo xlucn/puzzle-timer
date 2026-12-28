@@ -5,24 +5,28 @@
 //!
 //! The model is a `Gtk.StringList` of solve *ids*, newest first; cells read
 //! their precomputed text in `bind`, so rows key on stable identity and a
-//! delete (and its undo) can never point at the wrong solve. Every change
-//! rebuilds the id list in one `splice()` — one code path for add/delete/
-//! restore. A session switch re-points the rows and rebuilds wholesale (ids are
-//! only unique within one session).
+//! delete (and its undo) can never point at the wrong solve. Appending a solve
+//! and editing penalties update only the rows they can affect; structural
+//! changes (delete/restore/session switch) rebuild the id list in one
+//! `splice()`. A session switch re-points the rows and rebuilds wholesale (ids
+//! are only unique within one session).
 
+use std::cell::RefCell;
+use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 
 use gtk4 as gtk;
+use gtk4::gio::prelude::ListModelExt;
 use gtk4::prelude::*;
 use libadwaita as adw;
 
 use crate::core::i18n::{MessageKey, Param, t, t0};
 use crate::core::session::Solve;
-use crate::core::stats::{StatKind, effective_times, window_at_each};
+use crate::core::stats::{StatKind, effective_times, mean_window, window_at_each, window_spec};
 use crate::core::time::{format_average, format_solve};
 
 /// One solve as the row paints it: everything the columns and the tooltips
-/// need, computed once per rebuild instead of once per bind.
+/// need, computed once per change instead of once per bind.
 struct Row {
     id: u64,
     number: String,
@@ -34,7 +38,7 @@ struct Row {
 #[derive(Default)]
 struct Rows {
     /// Newest first — the order of the model.
-    entries: Vec<Row>,
+    entries: VecDeque<Row>,
 }
 
 fn average_text(value: f64) -> String {
@@ -43,6 +47,16 @@ fn average_text(value: f64) -> String {
     } else {
         format_average(value)
     }
+}
+
+/// The ao5/ao12 text for the solve at chronological `end`.
+fn average_at(solves: &[Solve], end: usize, kind: StatKind) -> String {
+    let spec = window_spec(kind);
+    if end + 1 < spec.size {
+        return "—".to_string();
+    }
+    let times = effective_times(&solves[end + 1 - spec.size..=end]);
+    average_text(mean_window(&times, spec.trim_l, spec.trim_r))
 }
 
 impl Rows {
@@ -64,6 +78,62 @@ impl Rows {
             .collect();
     }
 
+    /// Add the newest solve, which sits at chronological `solves.len() - 1`.
+    /// Only its own row exists anew; earlier rows and their averages are
+    /// untouched by adding a solve after them.
+    fn append(&mut self, solves: &[Solve]) {
+        let Some((index, solve)) = solves.iter().enumerate().next_back() else {
+            return;
+        };
+        self.entries.push_front(Row {
+            id: solve.id,
+            number: (index + 1).to_string(),
+            time: format_solve(solve.time_ms, solve.penalty),
+            ao5: average_at(solves, index, StatKind::Ao5),
+            ao12: average_at(solves, index, StatKind::Ao12),
+        });
+    }
+
+    /// Recompute the rows whose time or averages can have changed when the
+    /// penalties of `ids` changed. Returns the affected model positions
+    /// (newest-first order), sorted ascending.
+    fn update_penalties(&mut self, solves: &[Solve], ids: &[u64]) -> Vec<usize> {
+        if ids.is_empty() || solves.is_empty() {
+            return Vec::new();
+        }
+        let changed: HashSet<u64> = ids.iter().copied().collect();
+        // A penalty changes the solve's own row and every window ending at
+        // the next `ao12_size - 1` solves (ao5 is shorter, so included).
+        let reach = window_spec(StatKind::Ao12).size.saturating_sub(1);
+        let mut affected = vec![false; solves.len()];
+        for (index, solve) in solves.iter().enumerate() {
+            if changed.contains(&solve.id) {
+                let end = (index + reach).min(solves.len() - 1);
+                for flag in &mut affected[index..=end] {
+                    *flag = true;
+                }
+            }
+        }
+
+        let last = solves.len() - 1;
+        let mut positions = Vec::new();
+        for (index, solve) in solves.iter().enumerate() {
+            if !affected[index] {
+                continue;
+            }
+            let position = last - index;
+            let Some(row) = self.entries.get_mut(position) else {
+                continue;
+            };
+            row.time = format_solve(solve.time_ms, solve.penalty);
+            row.ao5 = average_at(solves, index, StatKind::Ao5);
+            row.ao12 = average_at(solves, index, StatKind::Ao12);
+            positions.push(position);
+        }
+        positions.sort_unstable();
+        positions
+    }
+
     fn at(&self, position: usize) -> Option<&Row> {
         self.entries.get(position)
     }
@@ -71,7 +141,7 @@ impl Rows {
 
 fn column(
     title: &str,
-    rows: &Rc<std::cell::RefCell<Rows>>,
+    rows: &Rc<RefCell<Rows>>,
     classes: &'static [&'static str],
     text: fn(&Row) -> &str,
 ) -> gtk::ColumnViewColumn {
@@ -128,7 +198,7 @@ pub struct TimesList {
     /// Header controls, owned by the sidebar builder but packed here.
     model: gtk::StringList,
     selection: gtk::MultiSelection,
-    rows: Rc<std::cell::RefCell<Rows>>,
+    rows: Rc<RefCell<Rows>>,
     action_bar: gtk::ActionBar,
     footer_row: gtk::Box,
     footer_info: gtk::Label,
@@ -145,7 +215,7 @@ impl TimesList {
         on_delete: impl Fn(Vec<u64>) + 'static,
         on_edit: impl Fn(Vec<u64>) + 'static,
     ) -> Rc<Self> {
-        let rows: Rc<std::cell::RefCell<Rows>> = Rc::default();
+        let rows: Rc<RefCell<Rows>> = Rc::default();
         let on_delete: Rc<dyn Fn(Vec<u64>)> = Rc::new(on_delete);
         let on_edit: Rc<dyn Fn(Vec<u64>)> = Rc::new(on_edit);
 
@@ -332,6 +402,38 @@ impl TimesList {
         self.sync_footer();
     }
 
+    /// Add the solve just appended to `solves` without rebuilding the list.
+    pub fn append(&self, solves: &[Solve]) {
+        let Some(solve) = solves.last() else {
+            return;
+        };
+        self.rows.borrow_mut().append(solves);
+        let id = solve.id.to_string();
+        self.model.splice(0, 0, &[id.as_str()]);
+        if !self.scroller.is_visible() {
+            self.scroller.set_visible(true);
+            self.empty.set_visible(false);
+        }
+        self.sync_footer();
+    }
+
+    /// Apply changed penalties to `solves`, refreshing only the rows whose
+    /// time or averages depend on the affected solves.
+    pub fn update_penalties(&self, solves: &[Solve], ids: &[u64]) {
+        let positions = self.rows.borrow_mut().update_penalties(solves, ids);
+        let mut positions = positions.into_iter().peekable();
+        while let Some(start) = positions.next() {
+            let mut end = start;
+            while positions.peek() == Some(&(end + 1)) {
+                end += 1;
+                positions.next();
+            }
+            let count = (end - start + 1) as u32;
+            self.model.items_changed(start as u32, count, count);
+        }
+        self.sync_footer();
+    }
+
     /// The ids behind the selected rows, oldest first, so the caller can
     /// fetch and delete them in one undoable batch.
     pub fn selected_ids(&self) -> Vec<u64> {
@@ -379,5 +481,69 @@ impl TimesList {
             )
         };
         self.footer_info.set_label(&text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::time::Penalty;
+
+    fn solve(id: u64, time_ms: f64, penalty: Option<Penalty>) -> Solve {
+        Solve {
+            id,
+            time_ms,
+            scramble: "R U".into(),
+            scramble_type: "333".into(),
+            created_at_ms: 1_700_000_000_000.0 + id as f64,
+            penalty,
+            comment: None,
+        }
+    }
+
+    #[test]
+    fn incremental_append_and_penalty_match_a_full_rebuild() {
+        let mut solves: Vec<Solve> = (1..=20)
+            .map(|id| solve(id, 9_000.0 + id as f64 * 137.0, None))
+            .collect();
+        let mut rows = Rows::default();
+        rows.rebuild(&solves[..12]);
+
+        for id in 13..=20 {
+            rows.append(&solves[..id as usize]);
+        }
+        let mut expected = Rows::default();
+        expected.rebuild(&solves);
+        let actual: Vec<_> = rows
+            .entries
+            .iter()
+            .map(|r| (&r.id, &r.number, &r.time, &r.ao5, &r.ao12))
+            .collect();
+        let wanted: Vec<_> = expected
+            .entries
+            .iter()
+            .map(|r| (&r.id, &r.number, &r.time, &r.ao5, &r.ao12))
+            .collect();
+        assert_eq!(actual, wanted);
+
+        let first = solves[4].id;
+        let last = solves[14].id;
+        solves[4].penalty = Some(Penalty::Plus2);
+        solves[14].penalty = Some(Penalty::Dnf);
+        let touched = rows.update_penalties(&solves, &[first, last]);
+        expected.rebuild(&solves);
+        let actual: Vec<_> = rows
+            .entries
+            .iter()
+            .map(|r| (&r.id, &r.number, &r.time, &r.ao5, &r.ao12))
+            .collect();
+        let wanted: Vec<_> = expected
+            .entries
+            .iter()
+            .map(|r| (&r.id, &r.number, &r.time, &r.ao5, &r.ao12))
+            .collect();
+        assert_eq!(actual, wanted);
+        assert!(touched.contains(&(solves.len() - 1 - 4)));
+        assert!(touched.contains(&(solves.len() - 1 - 10)));
     }
 }
