@@ -29,9 +29,9 @@ pub type SharedSession = Rc<RefCell<Session>>;
 /// The debounce clock's pending tick, shared with the save listeners.
 type SaveClock = Rc<RefCell<Option<glib::SourceId>>>;
 
-/// Arm the store's write clock unless it is already running. The bytes were
-/// serialised by `schedule_save`, so a later edit cannot change what is
-/// written; cancelling and re-arming would only postpone the flush.
+/// Arm the store's write clock unless it is already running. `schedule_save`
+/// already took a snapshot of the solves, so a later edit cannot change what
+/// is written; cancelling and re-arming would only postpone the flush.
 fn arm_save(store: &Rc<RefCell<Store>>, clock: &SaveClock, notices: &Rc<Notices>) {
     if clock.borrow().is_some() {
         return;

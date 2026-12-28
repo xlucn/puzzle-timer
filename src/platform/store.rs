@@ -24,11 +24,12 @@
 //! Writes are atomic — the bytes go to a unique sibling temp file first and
 //! are renamed over the target, so a crash mid-write can never truncate a
 //! session or make two writers share a temp path. Solves are
-//! also queued: [`Store::schedule_save`] serialises *now* and [`Store::flush`]
-//! writes whatever is pending, so a solve every few seconds does not deserve a
-//! write each time and a solve recorded a millisecond before quitting still
-//! survives. Saves are tracked per file, so switching sessions cannot make one
-//! session's queued write land in another's file.
+//! also queued: [`Store::schedule_save`] snapshots the solves and
+//! [`Store::flush`] serialises and writes whatever is pending, so a solve
+//! every few seconds does not deserve a write each time and a solve recorded a
+//! millisecond before quitting still survives. Saves are tracked per file, so
+//! switching sessions cannot make one session's queued write land in another's
+//! file.
 //!
 //! A file that cannot be parsed is moved aside (`*.corrupt-<timestamp>`) and
 //! reported instead of being overwritten — losing a whole session silently
@@ -161,9 +162,9 @@ pub struct PreferencesResult {
 /// The store for one XDG data home.
 pub struct Store {
     data_home: PathBuf,
-    /// Absolute file path → serialised JSON, one entry per file with an
-    /// unsaved change.
-    pending: HashMap<PathBuf, String>,
+    /// Absolute file path → a snapshot of the solves from the change that
+    /// scheduled the save, one entry per file with an unsaved change.
+    pending: HashMap<PathBuf, Vec<Solve>>,
     /// Files that could not be read or moved aside. Writing over them would
     /// destroy data this run never managed to load.
     protected: RefCell<HashSet<PathBuf>>,
@@ -522,11 +523,13 @@ impl Store {
         self.write_atomically(&self.preferences_path(), &data, "preferences")
     }
 
-    /// Serialise now, write on the next [`Store::flush`] — keyed by session id,
-    /// so the queued bytes belong to the session they were serialised from even
-    /// if another one is active by the time the UI's timer fires. Serialising
-    /// eagerly matters: the session keeps changing while the clock runs, and
-    /// the JSON that gets written must describe the state the listener saw.
+    /// Snapshot the solves now, serialise and write on the next
+    /// [`Store::flush`] — keyed by session id, so the queued state belongs to
+    /// the session it came from even if another one is active by the time the
+    /// UI's timer fires. The snapshot matters: the session keeps changing
+    /// while the clock runs, and the JSON that gets written must describe the
+    /// state the listener saw, while a burst of changes only pays for one
+    /// serialisation at flush.
     pub fn schedule_save(&mut self, id: &str, solves: &[Solve]) {
         let file = match self.session_file_path(id) {
             Ok(file) => file,
@@ -535,13 +538,7 @@ impl Store {
                 return;
             }
         };
-        let Some(data) = document(&SessionFile {
-            version: SESSION_FILE_VERSION,
-            solves,
-        }) else {
-            return;
-        };
-        self.pending.insert(file, data);
+        self.pending.insert(file, solves.to_vec());
     }
 
     /// Whether anything is queued — the UI's debounce timer can stop when not.
@@ -553,17 +550,20 @@ impl Store {
     /// A failed write keeps its entry: it is retried at the next flush rather
     /// than dropping the solve that produced it.
     pub fn flush(&mut self) -> bool {
-        let writes: Vec<(PathBuf, String)> = self
-            .pending
-            .iter()
-            .map(|(file, data)| (file.clone(), data.clone()))
-            .collect();
+        let writes = std::mem::take(&mut self.pending);
         let mut all_saved = true;
-        for (file, data) in writes {
-            if self.write_atomically(&file, &data, "session data") {
-                self.pending.remove(&file);
-            } else {
+        for (file, solves) in writes {
+            let Some(data) = document(&SessionFile {
+                version: SESSION_FILE_VERSION,
+                solves: &solves,
+            }) else {
                 all_saved = false;
+                self.pending.insert(file, solves);
+                continue;
+            };
+            if !self.write_atomically(&file, &data, "session data") {
+                all_saved = false;
+                self.pending.insert(file, solves);
             }
         }
         all_saved
