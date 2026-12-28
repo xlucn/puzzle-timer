@@ -592,6 +592,14 @@ pub fn build_window(application: &adw::Application) {
 /// carries none. The raster is embedded rather than loaded from the theme so
 /// the icon cannot depend on where the theme is installed.
 fn set_window_icon(window: &adw::ApplicationWindow) {
+    // Wayland has no per-window icon: the compositor matches the app id to
+    // the desktop entry, so decoding the rasters here would only waste time.
+    if gtk4::prelude::WidgetExt::display(window)
+        .backend()
+        .is_wayland()
+    {
+        return;
+    }
     let Some(surface) = window.surface() else {
         return;
     };
