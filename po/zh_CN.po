@@ -440,10 +440,6 @@ msgstr "新建会话（Ctrl+N）"
 msgid "New session"
 msgstr "新建会话"
 
-#: src/locales/en.rs:165
-msgid "Each session keeps its own list of solves."
-msgstr "每个会话保存自己的成绩列表。"
-
 #: src/locales/en.rs:168
 msgid "Session name"
 msgstr "会话名称"
@@ -472,14 +468,6 @@ msgstr "重命名…"
 #: src/locales/en.rs:177
 msgid "Delete…"
 msgstr "删除…"
-
-#: src/locales/en.rs:178
-msgid "A session needs a name."
-msgstr "会话需要一个名称。"
-
-#: src/locales/en.rs:179
-msgid "Names are up to {count} characters."
-msgstr "名称最多 {count} 个字符。"
 
 #: src/locales/en.rs:180
 msgid "A session with that name already exists."

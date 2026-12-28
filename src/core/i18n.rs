@@ -172,7 +172,6 @@ pub enum MessageKey {
     SessionTooltip,
     SessionNewTooltip,
     SessionNew,
-    SessionNewDescription,
     SessionName,
     SessionRename,
     SessionDeleteTitle,
@@ -180,8 +179,6 @@ pub enum MessageKey {
     SessionDeleteBody,
     SessionRenameMenu,
     SessionDeleteMenu,
-    SessionErrorName,
-    SessionErrorLong,
     SessionErrorTaken,
     SessionManagerTitle,
     SessionManagerTooltip,
@@ -300,7 +297,7 @@ pub enum MessageKey {
 impl MessageKey {
     /// Every key, in declaration order: what the template generator and the
     /// catalog tests walk.
-    pub const ALL: [MessageKey; 231] = [
+    pub const ALL: [MessageKey; 228] = [
         MessageKey::AppName,
         MessageKey::AppAboutComments,
         MessageKey::AppAboutBuiltWith,
@@ -409,7 +406,6 @@ impl MessageKey {
         MessageKey::SessionTooltip,
         MessageKey::SessionNewTooltip,
         MessageKey::SessionNew,
-        MessageKey::SessionNewDescription,
         MessageKey::SessionName,
         MessageKey::SessionRename,
         MessageKey::SessionDeleteTitle,
@@ -417,8 +413,6 @@ impl MessageKey {
         MessageKey::SessionDeleteBody,
         MessageKey::SessionRenameMenu,
         MessageKey::SessionDeleteMenu,
-        MessageKey::SessionErrorName,
-        MessageKey::SessionErrorLong,
         MessageKey::SessionErrorTaken,
         MessageKey::SessionManagerTitle,
         MessageKey::SessionManagerTooltip,

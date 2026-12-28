@@ -162,9 +162,6 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::SessionTooltip => Message::Text("Session"),
         MessageKey::SessionNewTooltip => Message::Text("New session (Ctrl+N)"),
         MessageKey::SessionNew => Message::Text("New session"),
-        MessageKey::SessionNewDescription => {
-            Message::Text("Each session keeps its own list of solves.")
-        }
         MessageKey::SessionName => Message::Text("Session name"),
         MessageKey::SessionRename => Message::Text("Rename session"),
         MessageKey::SessionDeleteTitle => Message::Text("Delete “{name}”?"),
@@ -175,8 +172,6 @@ pub fn message(key: MessageKey) -> Message {
         },
         MessageKey::SessionRenameMenu => Message::Text("Rename…"),
         MessageKey::SessionDeleteMenu => Message::Text("Delete…"),
-        MessageKey::SessionErrorName => Message::Text("A session needs a name."),
-        MessageKey::SessionErrorLong => Message::Text("Names are up to {count} characters."),
         MessageKey::SessionErrorTaken => Message::Text("A session with that name already exists."),
         MessageKey::SessionManagerTitle => Message::Text("Sessions"),
         MessageKey::SessionManagerTooltip => Message::Text("Manage sessions"),

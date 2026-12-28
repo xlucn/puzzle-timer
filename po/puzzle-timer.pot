@@ -52,7 +52,7 @@ msgid "Main menu"
 msgstr ""
 
 #: src/locales/en.rs:34
-#: src/locales/en.rs:209
+#: src/locales/en.rs:204
 msgid "Statistics"
 msgstr ""
 
@@ -70,12 +70,12 @@ msgid "Preferences"
 msgstr ""
 
 #: src/locales/en.rs:38
-#: src/locales/en.rs:286
+#: src/locales/en.rs:281
 msgid "Keyboard Shortcuts"
 msgstr ""
 
 #: src/locales/en.rs:39
-#: src/locales/en.rs:312
+#: src/locales/en.rs:307
 msgid "Quit"
 msgstr ""
 
@@ -210,7 +210,7 @@ msgid "Scramble failed: {reason}"
 msgstr ""
 
 #: src/locales/en.rs:78
-#: src/locales/en.rs:313
+#: src/locales/en.rs:308
 msgid "Import from csTimer"
 msgstr ""
 
@@ -219,7 +219,7 @@ msgid "Import"
 msgstr ""
 
 #: src/locales/en.rs:80
-#: src/locales/en.rs:314
+#: src/locales/en.rs:309
 msgid "Export to csTimer"
 msgstr ""
 
@@ -238,7 +238,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/locales/en.rs:87
-#: src/locales/en.rs:221
+#: src/locales/en.rs:216
 msgid "{count} solve"
 msgid_plural "{count} solves"
 msgstr[0] ""
@@ -268,7 +268,7 @@ msgstr ""
 
 #: src/locales/en.rs:100
 #: src/locales/en.rs:139
-#: src/locales/en.rs:287
+#: src/locales/en.rs:282
 msgid "Timer"
 msgstr ""
 
@@ -390,8 +390,8 @@ msgid "Size of the scramble picture"
 msgstr ""
 
 #: src/locales/en.rs:147
-#: src/locales/en.rs:188
-#: src/locales/en.rs:288
+#: src/locales/en.rs:183
+#: src/locales/en.rs:283
 msgid "Scramble"
 msgstr ""
 
@@ -437,465 +437,453 @@ msgid "New session (Ctrl+N)"
 msgstr ""
 
 #: src/locales/en.rs:164
-#: src/locales/en.rs:305
+#: src/locales/en.rs:300
 msgid "New session"
 msgstr ""
 
 #: src/locales/en.rs:165
-msgid "Each session keeps its own list of solves."
-msgstr ""
-
-#: src/locales/en.rs:168
 msgid "Session name"
 msgstr ""
 
-#: src/locales/en.rs:169
-#: src/locales/en.rs:184
+#: src/locales/en.rs:166
+#: src/locales/en.rs:179
 msgid "Rename session"
 msgstr ""
 
-#: src/locales/en.rs:170
+#: src/locales/en.rs:167
 msgid "Delete “{name}”?"
 msgstr ""
 
-#: src/locales/en.rs:171
+#: src/locales/en.rs:168
 msgid "This cannot be undone."
 msgstr ""
 
-#: src/locales/en.rs:172
+#: src/locales/en.rs:169
 msgid "{count} solve will be removed. This cannot be undone."
 msgid_plural "{count} solves will be removed. This cannot be undone."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/locales/en.rs:176
+#: src/locales/en.rs:173
 msgid "Rename…"
 msgstr ""
 
-#: src/locales/en.rs:177
+#: src/locales/en.rs:174
 msgid "Delete…"
 msgstr ""
 
-#: src/locales/en.rs:178
-msgid "A session needs a name."
-msgstr ""
-
-#: src/locales/en.rs:179
-msgid "Names are up to {count} characters."
-msgstr ""
-
-#: src/locales/en.rs:180
+#: src/locales/en.rs:175
 msgid "A session with that name already exists."
 msgstr ""
 
-#: src/locales/en.rs:181
-#: src/locales/en.rs:290
+#: src/locales/en.rs:176
+#: src/locales/en.rs:285
 msgid "Sessions"
 msgstr ""
 
-#: src/locales/en.rs:182
+#: src/locales/en.rs:177
 msgid "Manage sessions"
 msgstr ""
 
-#: src/locales/en.rs:183
+#: src/locales/en.rs:178
 msgid "Current session"
 msgstr ""
 
-#: src/locales/en.rs:185
+#: src/locales/en.rs:180
 msgid "Delete session"
 msgstr ""
 
-#: src/locales/en.rs:186
+#: src/locales/en.rs:181
 msgid "Drag to reorder"
 msgstr ""
 
-#: src/locales/en.rs:187
+#: src/locales/en.rs:182
 msgid "Time"
 msgstr ""
 
-#: src/locales/en.rs:189
+#: src/locales/en.rs:184
 msgid "Date"
 msgstr ""
 
-#: src/locales/en.rs:190
-#: src/locales/en.rs:219
+#: src/locales/en.rs:185
+#: src/locales/en.rs:214
 msgid "No solves yet"
 msgstr ""
 
-#: src/locales/en.rs:191
+#: src/locales/en.rs:186
 msgid "Finish a solve and it will appear here."
 msgstr ""
 
-#: src/locales/en.rs:192
+#: src/locales/en.rs:187
 msgid "Edit the selected solve — penalty and comment (Ctrl+E)"
 msgstr ""
 
-#: src/locales/en.rs:195
+#: src/locales/en.rs:190
 msgid "Edit"
 msgstr ""
 
-#: src/locales/en.rs:196
+#: src/locales/en.rs:191
 msgid "Delete the selected solve(s) (Delete)"
 msgstr ""
 
-#: src/locales/en.rs:197
-#: src/locales/en.rs:295
+#: src/locales/en.rs:192
+#: src/locales/en.rs:290
 msgid "Copy the scramble"
 msgstr ""
 
-#: src/locales/en.rs:198
+#: src/locales/en.rs:193
 msgid "Copy the date"
 msgstr ""
 
-#: src/locales/en.rs:199
+#: src/locales/en.rs:194
 msgid "Penalty"
 msgstr ""
 
-#: src/locales/en.rs:200
+#: src/locales/en.rs:195
 msgid "_OK"
 msgstr ""
 
-#: src/locales/en.rs:201
+#: src/locales/en.rs:196
 msgid "+_2"
 msgstr ""
 
-#: src/locales/en.rs:202
+#: src/locales/en.rs:197
 msgid "_DNF"
 msgstr ""
 
-#: src/locales/en.rs:203
+#: src/locales/en.rs:198
 msgid "Comment"
 msgstr ""
 
-#: src/locales/en.rs:204
+#: src/locales/en.rs:199
 msgid "Edit solve #{number}"
 msgstr ""
 
-#: src/locales/en.rs:205
+#: src/locales/en.rs:200
 msgid "{count} selected"
 msgid_plural "{count} selected"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/locales/en.rs:210
+#: src/locales/en.rs:205
 msgid "Single"
 msgstr ""
 
-#: src/locales/en.rs:211
+#: src/locales/en.rs:206
 msgid "mo3"
 msgstr ""
 
-#: src/locales/en.rs:212
+#: src/locales/en.rs:207
 msgid "ao5"
 msgstr ""
 
-#: src/locales/en.rs:213
+#: src/locales/en.rs:208
 msgid "ao12"
 msgstr ""
 
-#: src/locales/en.rs:214
+#: src/locales/en.rs:209
 msgid "Any"
 msgstr ""
 
-#: src/locales/en.rs:215
+#: src/locales/en.rs:210
 msgid "Never"
 msgstr ""
 
-#: src/locales/en.rs:216
+#: src/locales/en.rs:211
 msgid "Current"
 msgstr ""
 
-#: src/locales/en.rs:217
+#: src/locales/en.rs:212
 msgid "Best"
 msgstr ""
 
-#: src/locales/en.rs:218
+#: src/locales/en.rs:213
 msgid "Target"
 msgstr ""
 
-#: src/locales/en.rs:220
+#: src/locales/en.rs:215
 msgid "Session mean"
 msgstr ""
 
-#: src/locales/en.rs:225
+#: src/locales/en.rs:220
 msgid "{count} of {total} counted"
 msgstr ""
 
-#: src/locales/en.rs:226
+#: src/locales/en.rs:221
 msgid "{count} DNF"
 msgid_plural "{count} DNFs"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/locales/en.rs:230
+#: src/locales/en.rs:225
 msgid "ao50"
 msgstr ""
 
-#: src/locales/en.rs:231
+#: src/locales/en.rs:226
 msgid "ao100"
 msgstr ""
 
-#: src/locales/en.rs:232
+#: src/locales/en.rs:227
 msgid "ao1000"
 msgstr ""
 
-#: src/locales/en.rs:233
+#: src/locales/en.rs:228
 msgid "Spread"
 msgstr ""
 
-#: src/locales/en.rs:234
+#: src/locales/en.rs:229
 msgid "Worst"
 msgstr ""
 
-#: src/locales/en.rs:235
+#: src/locales/en.rs:230
 msgid "Range"
 msgstr ""
 
-#: src/locales/en.rs:236
+#: src/locales/en.rs:231
 msgid "σ"
 msgstr ""
 
-#: src/locales/en.rs:237
+#: src/locales/en.rs:232
 msgid "Total time"
 msgstr ""
 
-#: src/locales/en.rs:238
+#: src/locales/en.rs:233
 msgid "Summary"
 msgstr ""
 
-#: src/locales/en.rs:239
+#: src/locales/en.rs:234
 msgid "Charts"
 msgstr ""
 
-#: src/locales/en.rs:240
+#: src/locales/en.rs:235
 msgid "Personal bests"
 msgstr ""
 
-#: src/locales/en.rs:241
+#: src/locales/en.rs:236
 msgid "Only improvements count. Each row shows when it was set and how long it stood."
 msgstr ""
 
-#: src/locales/en.rs:244
+#: src/locales/en.rs:239
 msgid "No record yet"
 msgstr ""
 
-#: src/locales/en.rs:245
+#: src/locales/en.rs:240
 msgid "still standing"
 msgstr ""
 
-#: src/locales/en.rs:246
+#: src/locales/en.rs:241
 msgid "Set {date}"
 msgstr ""
 
-#: src/locales/en.rs:247
+#: src/locales/en.rs:242
 msgid "Set at #{number}"
 msgstr ""
 
-#: src/locales/en.rs:248
+#: src/locales/en.rs:243
 msgid "held {count} day"
 msgid_plural "held {count} days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/locales/en.rs:252
+#: src/locales/en.rs:247
 msgid "broken the same day"
 msgstr ""
 
-#: src/locales/en.rs:253
+#: src/locales/en.rs:248
 msgid "{count} older improvement not shown"
 msgid_plural "{count} older improvements not shown"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/locales/en.rs:257
+#: src/locales/en.rs:252
 msgid "held {count} solve"
 msgid_plural "held {count} solves"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/locales/en.rs:261
+#: src/locales/en.rs:256
 msgid "Solves"
 msgstr ""
 
-#: src/locales/en.rs:262
+#: src/locales/en.rs:257
 msgid "Today"
 msgstr ""
 
-#: src/locales/en.rs:263
+#: src/locales/en.rs:258
 msgid "Last 7 days"
 msgstr ""
 
-#: src/locales/en.rs:264
+#: src/locales/en.rs:259
 msgid "Last 30 days"
 msgstr ""
 
-#: src/locales/en.rs:265
+#: src/locales/en.rs:260
 msgid "{count} active day"
 msgid_plural "{count} active days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/locales/en.rs:269
+#: src/locales/en.rs:264
 msgid "Current streak"
 msgstr ""
 
-#: src/locales/en.rs:270
+#: src/locales/en.rs:265
 msgid "Longest streak"
 msgstr ""
 
-#: src/locales/en.rs:271
+#: src/locales/en.rs:266
 msgid "{count} day"
 msgid_plural "{count} days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/locales/en.rs:275
+#: src/locales/en.rs:270
 msgid "Active days"
 msgstr ""
 
-#: src/locales/en.rs:276
+#: src/locales/en.rs:271
 msgid "Solves per active day"
 msgstr ""
 
-#: src/locales/en.rs:277
+#: src/locales/en.rs:272
 msgid "Best day"
 msgstr ""
 
-#: src/locales/en.rs:278
+#: src/locales/en.rs:273
 msgid "Solves without a date"
 msgstr ""
 
-#: src/locales/en.rs:279
+#: src/locales/en.rs:274
 msgid "Time distribution"
 msgstr ""
 
-#: src/locales/en.rs:280
+#: src/locales/en.rs:275
 msgid "Time trend"
 msgstr ""
 
-#: src/locales/en.rs:281
+#: src/locales/en.rs:276
 msgid "Overview"
 msgstr ""
 
-#: src/locales/en.rs:282
+#: src/locales/en.rs:277
 msgid "Recent days"
 msgstr ""
 
-#: src/locales/en.rs:283
+#: src/locales/en.rs:278
 msgid "Less"
 msgstr ""
 
-#: src/locales/en.rs:284
+#: src/locales/en.rs:279
 msgid "More"
 msgstr ""
 
-#: src/locales/en.rs:285
+#: src/locales/en.rs:280
 msgid "No solves"
 msgstr ""
 
-#: src/locales/en.rs:289
+#: src/locales/en.rs:284
 msgid "Solve list"
 msgstr ""
 
-#: src/locales/en.rs:291
+#: src/locales/en.rs:286
 msgid "General"
 msgstr ""
 
-#: src/locales/en.rs:292
+#: src/locales/en.rs:287
 msgid "Data"
 msgstr ""
 
-#: src/locales/en.rs:293
+#: src/locales/en.rs:288
 msgid "Start and stop the timer"
 msgstr ""
 
-#: src/locales/en.rs:294
+#: src/locales/en.rs:289
 msgid "Cancel the inspection countdown"
 msgstr ""
 
-#: src/locales/en.rs:296
+#: src/locales/en.rs:291
 msgid "Show or hide the sidebar"
 msgstr ""
 
-#: src/locales/en.rs:297
+#: src/locales/en.rs:292
 msgid "Hide the drawer"
 msgstr ""
 
-#: src/locales/en.rs:298
+#: src/locales/en.rs:293
 msgid "Delete the selected solves"
 msgstr ""
 
-#: src/locales/en.rs:299
+#: src/locales/en.rs:294
 msgid "Clear the penalty of the newest solve"
 msgstr ""
 
-#: src/locales/en.rs:300
+#: src/locales/en.rs:295
 msgid "Give the newest solve +2"
 msgstr ""
 
-#: src/locales/en.rs:301
+#: src/locales/en.rs:296
 msgid "Mark the newest solve DNF"
 msgstr ""
 
-#: src/locales/en.rs:302
+#: src/locales/en.rs:297
 msgid "Edit the selected (or newest) solve"
 msgstr ""
 
-#: src/locales/en.rs:303
+#: src/locales/en.rs:298
 msgid "Open the session menu"
 msgstr ""
 
-#: src/locales/en.rs:304
+#: src/locales/en.rs:299
 msgid "Session manager"
 msgstr ""
 
-#: src/locales/en.rs:306
+#: src/locales/en.rs:301
 msgid "Rename the active session"
 msgstr ""
 
-#: src/locales/en.rs:307
+#: src/locales/en.rs:302
 msgid "Delete the active session"
 msgstr ""
 
-#: src/locales/en.rs:308
+#: src/locales/en.rs:303
 msgid "Open the statistics dialog"
 msgstr ""
 
-#: src/locales/en.rs:309
+#: src/locales/en.rs:304
 msgid "Open the keyboard reference"
 msgstr ""
 
-#: src/locales/en.rs:310
+#: src/locales/en.rs:305
 msgid "Open preferences"
 msgstr ""
 
-#: src/locales/en.rs:311
+#: src/locales/en.rs:306
 msgid "Toggle fullscreen"
 msgstr ""
 
-#: src/locales/en.rs:315
+#: src/locales/en.rs:310
 msgid "Solve deleted"
 msgid_plural "{count} solves deleted"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/locales/en.rs:319
+#: src/locales/en.rs:314
 msgid "Session file could not be read"
 msgstr ""
 
-#: src/locales/en.rs:320
+#: src/locales/en.rs:315
 msgid "Session list could not be read"
 msgstr ""
 
-#: src/locales/en.rs:321
+#: src/locales/en.rs:316
 msgid "Settings could not be read — defaults are in use"
 msgstr ""
 
-#: src/locales/en.rs:324
+#: src/locales/en.rs:319
 msgid "Timer input stopped — check the audio source"
 msgstr ""
 
-#: src/locales/en.rs:327
+#: src/locales/en.rs:322
 msgid "Could not save data, check logs for details."
 msgstr ""
 

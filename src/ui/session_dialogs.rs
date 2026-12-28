@@ -13,25 +13,12 @@ use crate::core::session_library::{MAX_NAME_LENGTH, NameError};
 /// Decides whether a typed name may be accepted, and why not when it may not.
 pub type NameValidator = Rc<dyn Fn(&str) -> Option<NameError>>;
 
-fn name_error_message(error: NameError) -> String {
-    match error {
-        NameError::Empty => t0(MessageKey::SessionErrorName),
-        NameError::Long => t(
-            MessageKey::SessionErrorLong,
-            &[("count", Param::Number(MAX_NAME_LENGTH as f64))],
-        ),
-        NameError::Duplicate => t0(MessageKey::SessionErrorTaken),
-    }
-}
-
 /// Ask for a session name. `validate` decides whether the typed value may be
-/// accepted, so the dialog and the library can never disagree; the body shows
-/// the dialog's own explanation until a validation message replaces it.
+/// accepted, so the dialog and the library can never disagree.
 pub fn prompt_name(
     parent: &impl IsA<gtk::Widget>,
     heading: &str,
     accept_label: &str,
-    body: &str,
     initial: &str,
     validate: NameValidator,
     on_accept: impl Fn(String) + 'static,
@@ -47,7 +34,6 @@ pub fn prompt_name(
 
     let dialog = adw::AlertDialog::builder()
         .heading(heading)
-        .body(body)
         .extra_child(&entry)
         .build();
     dialog.add_response("cancel", &t0(MessageKey::CommonCancel));
@@ -56,9 +42,8 @@ pub fn prompt_name(
     dialog.set_default_response(Some("accept"));
     dialog.set_close_response("cancel");
 
-    // Show why a name is unusable while it is typed — the library's own rule,
-    // so the dialog cannot enable a value the library would refuse.
-    let body = body.to_string();
+    // Disable acceptance for every unusable name, but only explain a duplicate:
+    // an empty or overlong name needs no message.
     let sync: Rc<dyn Fn(&gtk::Entry)> = {
         let dialog = dialog.downgrade();
         Rc::new(move |entry| {
@@ -68,11 +53,15 @@ pub fn prompt_name(
             match validate(entry.text().as_str()) {
                 None => {
                     dialog.set_response_enabled("accept", true);
-                    dialog.set_body(&body);
+                    dialog.set_body("");
                 }
-                Some(reason) => {
+                Some(NameError::Duplicate) => {
                     dialog.set_response_enabled("accept", false);
-                    dialog.set_body(&name_error_message(reason));
+                    dialog.set_body(&t0(MessageKey::SessionErrorTaken));
+                }
+                Some(_) => {
+                    dialog.set_response_enabled("accept", false);
+                    dialog.set_body("");
                 }
             }
         })
