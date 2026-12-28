@@ -212,6 +212,7 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::StatsAo5 => Message::Text("ao5"),
         MessageKey::StatsAo12 => Message::Text("ao12"),
         MessageKey::StatsAny => Message::Text("Any"),
+        MessageKey::StatsNever => Message::Text("Never"),
         MessageKey::StatsCurrent => Message::Text("Current"),
         MessageKey::StatsBest => Message::Text("Best"),
         MessageKey::StatsTarget => Message::Text("Target"),

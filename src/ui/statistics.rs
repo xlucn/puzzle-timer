@@ -58,7 +58,8 @@ fn target_text(target: PbTarget) -> String {
     match target {
         PbTarget::Value(ms) => format_time(ms, false),
         PbTarget::Always => t0(MessageKey::StatsAny),
-        PbTarget::Never | PbTarget::None => DASH.to_string(),
+        PbTarget::Never => t0(MessageKey::StatsNever),
+        PbTarget::None => DASH.to_string(),
     }
 }
 

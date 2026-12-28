@@ -591,6 +591,10 @@ msgid "Any"
 msgstr "任意"
 
 #: src/locales/en.rs:215
+msgid "Never"
+msgstr "不可能"
+
+#: src/locales/en.rs:216
 msgid "Current"
 msgstr "当前"
 
