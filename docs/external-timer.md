@@ -42,6 +42,25 @@ timer is detected.
   the new source and stays on local controls until the new source sends a
   packet.
 
+## Bluetooth headsets
+
+If you find your audio output drops in quality when the timer is connected, read this.
+
+In my case, a Bluetooth headset exposes two profiles: **Headphones** for
+high-quality output, and **Handsfree** for microphone input with lower-quality
+output. The app starts an audio capture stream when it launches if Stackmat
+timer is enabled. If **Input source** is **System default** and the default
+input is the headset microphone, the audio server switches the headset to the
+**Handsfree** profile, so the system output changes from Headphones to
+Handsfree. The app itself changes no output setting; opening the microphone
+causes the profile switch.
+
+To keep the headset output unchanged, choose a different **Input source** in
+Preferences, such as the computer's built-in microphone, instead of **System
+default**. Bluetooth headsets generally cannot keep the Headphones profile
+while their microphone is in use. If you are not using a Stackmat timer, turn
+**Stackmat timer** off so the app does not open a capture stream.
+
 ## Troubleshooting
 
 If the hint under the timer says **(timer unavailable)** or the app returns to
