@@ -264,6 +264,40 @@ enum PendingSave {
     Session(Weak<RefCell<crate::core::session::Session>>),
 }
 
+/// A detached snapshot ready to serialise and write off the UI thread.
+pub struct PendingBatch {
+    entries: Vec<(PathBuf, Vec<Solve>)>,
+    protected: HashSet<PathBuf>,
+}
+
+/// What a [`PendingBatch::write`] managed to save.
+pub struct FlushOutcome {
+    pub all_saved: bool,
+    pub failed: Vec<(PathBuf, Vec<Solve>)>,
+}
+
+impl PendingBatch {
+    pub fn write(self) -> FlushOutcome {
+        let mut all_saved = true;
+        let mut failed = Vec::new();
+        for (file, solves) in self.entries {
+            let Some(data) = document(&SessionFile {
+                version: SESSION_FILE_VERSION,
+                solves: &solves,
+            }) else {
+                all_saved = false;
+                failed.push((file, solves));
+                continue;
+            };
+            if !write_atomically(&file, &data, "session data", &self.protected) {
+                all_saved = false;
+                failed.push((file, solves));
+            }
+        }
+        FlushOutcome { all_saved, failed }
+    }
+}
+
 /// The store for one XDG data home.
 pub struct Store {
     data_home: PathBuf,
@@ -657,6 +691,43 @@ impl Store {
         !self.pending.is_empty()
     }
 
+    /// Take the pending saves as a detached snapshot for a background write.
+    /// Shared sessions are read once here, so newer edits during the write
+    /// stay queued for the next flush instead of changing this snapshot.
+    pub fn take_pending_batch(&mut self) -> Option<PendingBatch> {
+        if self.pending.is_empty() {
+            return None;
+        }
+        let protected = self.protected.borrow().clone();
+        let mut entries = Vec::with_capacity(self.pending.len());
+        for (file, pending) in std::mem::take(&mut self.pending) {
+            let solves = match pending {
+                PendingSave::Solves(solves) => solves,
+                PendingSave::Session(session) => {
+                    let Some(session) = session.upgrade() else {
+                        continue;
+                    };
+                    session.borrow().solves().to_vec()
+                }
+            };
+            entries.push((file, solves));
+        }
+        if entries.is_empty() {
+            None
+        } else {
+            Some(PendingBatch { entries, protected })
+        }
+    }
+
+    /// Put failed background writes back unless a newer save replaced them.
+    pub fn restore_failed(&mut self, failed: Vec<(PathBuf, Vec<Solve>)>) {
+        for (file, solves) in failed {
+            self.pending
+                .entry(file)
+                .or_insert(PendingSave::Solves(solves));
+        }
+    }
+
     /// Write every pending change immediately. Safe when nothing is pending.
     /// A failed write keeps its entry: it is retried at the next flush rather
     /// than dropping the solve that produced it.
@@ -786,45 +857,49 @@ impl Store {
     /// Atomic: bytes to `<file>.tmp`, fsynced, then renamed over the target;
     /// the directory is synced too so the rename survives a power loss.
     fn write_atomically(&self, file: &Path, data: &str, what: &str) -> bool {
-        use std::io::Write;
+        write_atomically(file, data, what, &self.protected.borrow())
+    }
+}
 
-        if self.protected.borrow().contains(file) {
+fn write_atomically(file: &Path, data: &str, what: &str, protected: &HashSet<PathBuf>) -> bool {
+    use std::io::Write;
+
+    if protected.contains(file) {
+        eprintln!(
+            "[store] refusing to overwrite {what} at {}: it could not be read or preserved",
+            file.display()
+        );
+        return false;
+    }
+    let result = (|| -> std::io::Result<()> {
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let (temp, mut handle) = create_temp(file)?;
+        let written = (|| -> std::io::Result<()> {
+            handle.write_all(data.as_bytes())?;
+            handle.sync_all()?;
+            drop(handle);
+            fs::rename(&temp, file)?;
+            #[cfg(unix)]
+            if let Some(parent) = file.parent() {
+                fs::File::open(parent)?.sync_all()?;
+            }
+            Ok(())
+        })();
+        if written.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        written
+    })();
+    match result {
+        Ok(()) => true,
+        Err(error) => {
             eprintln!(
-                "[store] refusing to overwrite {what} at {}: it could not be read or preserved",
+                "[store] could not write {what} to {}: {error}",
                 file.display()
             );
-            return false;
-        }
-        let result = (|| -> std::io::Result<()> {
-            if let Some(parent) = file.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let (temp, mut handle) = create_temp(file)?;
-            let written = (|| -> std::io::Result<()> {
-                handle.write_all(data.as_bytes())?;
-                handle.sync_all()?;
-                drop(handle);
-                fs::rename(&temp, file)?;
-                #[cfg(unix)]
-                if let Some(parent) = file.parent() {
-                    fs::File::open(parent)?.sync_all()?;
-                }
-                Ok(())
-            })();
-            if written.is_err() {
-                let _ = fs::remove_file(&temp);
-            }
-            written
-        })();
-        match result {
-            Ok(()) => true,
-            Err(error) => {
-                eprintln!(
-                    "[store] could not write {what} to {}: {error}",
-                    file.display()
-                );
-                false
-            }
+            false
         }
     }
 }
@@ -1443,6 +1518,30 @@ mod tests {
         let files = files_in_sessions_dir(&store);
         assert!(files.contains(&"practice.json".to_string()));
         assert!(!files.contains(&"practice.json.tmp".to_string())); // renamed
+    }
+
+    #[test]
+    fn a_pending_batch_snapshots_the_session_when_taken() {
+        let (_home, mut store) = store();
+        let session = Rc::new(RefCell::new(crate::core::session::Session::new(vec![
+            solve(1),
+        ])));
+        store.schedule_session_save("default", &session);
+        let batch = store.take_pending_batch().expect("pending batch");
+        session
+            .borrow_mut()
+            .add(crate::core::session::NewSolve::new(
+                2_000.0,
+                "R U R'",
+                "333",
+                1_700_000_000_000.0,
+            ));
+
+        let outcome = batch.write();
+        assert!(outcome.all_saved);
+        assert!(outcome.failed.is_empty());
+        let loaded = store.load_session("default");
+        assert_eq!(loaded.solves, vec![solve(1)]);
     }
 
     #[test]

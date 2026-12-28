@@ -15,6 +15,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gtk4::glib;
@@ -22,33 +23,115 @@ use gtk4::glib;
 use crate::core::preferences::Preferences;
 use crate::core::session::{Session, Solve};
 use crate::core::session_library::{SessionEntry, SessionLibrary};
-use crate::platform::store::{SAVE_DELAY_MS, Store};
+use crate::platform::store::{FlushOutcome, SAVE_DELAY_MS, Store};
 
 pub type SharedSession = Rc<RefCell<Session>>;
 
 /// The debounce clock's pending tick, shared with the save listeners.
 type SaveClock = Rc<RefCell<Option<glib::SourceId>>>;
 
-/// Arm the store's write clock unless it is already running. `schedule_save`
-/// already took a snapshot of the solves, so a later edit cannot change what
-/// is written; cancelling and re-arming would only postpone the flush.
-fn arm_save(store: &Rc<RefCell<Store>>, clock: &SaveClock, notices: &Rc<Notices>) {
-    if clock.borrow().is_some() {
+struct SaveTask {
+    handle: std::thread::JoinHandle<()>,
+    outcome: Arc<Mutex<Option<FlushOutcome>>>,
+}
+
+type SaveTaskSlot = Rc<RefCell<Option<SaveTask>>>;
+
+fn finish_outcome(store: &Rc<RefCell<Store>>, notices: &Rc<Notices>, outcome: FlushOutcome) {
+    store.borrow_mut().restore_failed(outcome.failed);
+    if !outcome.all_saved {
+        notices.report(
+            NoticeKind::SaveFailed,
+            "failed to write queued session data".into(),
+        );
+    }
+}
+
+/// Move the pending session writes to a worker thread. Serialisation and
+/// fsync no longer run in a frame callback; only taking the solve snapshot
+/// does, and failed files go back into the store for retry.
+fn start_background_save(
+    store: &Rc<RefCell<Store>>,
+    clock: &SaveClock,
+    task_slot: &SaveTaskSlot,
+    notices: &Rc<Notices>,
+) {
+    let Some(batch) = store.borrow_mut().take_pending_batch() else {
+        return;
+    };
+    let batch_slot = Arc::new(Mutex::new(Some(batch)));
+    let worker_batch = Arc::clone(&batch_slot);
+    let outcome = Arc::new(Mutex::new(None));
+    let worker_outcome = Arc::clone(&outcome);
+    let (done_tx, done_rx) = async_channel::bounded::<()>(1);
+    let spawned = std::thread::Builder::new()
+        .name("session-save".into())
+        .spawn(move || {
+            let Some(batch) = worker_batch.lock().ok().and_then(|mut slot| slot.take()) else {
+                return;
+            };
+            let result = batch.write();
+            if let Ok(mut slot) = worker_outcome.lock() {
+                *slot = Some(result);
+            }
+            let _ = done_tx.send_blocking(());
+        });
+    let handle = match spawned {
+        Ok(handle) => handle,
+        Err(error) => {
+            eprintln!("[store] could not start the save thread: {error}");
+            if let Some(batch) = batch_slot.lock().ok().and_then(|mut slot| slot.take()) {
+                finish_outcome(store, notices, batch.write());
+            }
+            if store.borrow().has_pending() {
+                arm_save(store, clock, task_slot, notices);
+            }
+            return;
+        }
+    };
+    *task_slot.borrow_mut() = Some(SaveTask { handle, outcome });
+    let store = Rc::clone(store);
+    let clock = Rc::clone(clock);
+    let task_slot = Rc::clone(task_slot);
+    let notices = Rc::clone(notices);
+    glib::spawn_future_local(async move {
+        let _ = done_rx.recv().await;
+        let task = task_slot.borrow_mut().take();
+        let Some(SaveTask { handle, outcome }) = task else {
+            return;
+        };
+        let _ = handle.join();
+        let result = outcome.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(outcome) = result {
+            finish_outcome(&store, &notices, outcome);
+            if store.borrow().has_pending() {
+                arm_save(&store, &clock, &task_slot, &notices);
+            }
+        }
+    });
+}
+
+/// Arm the store's write clock unless a clock or background write is already
+/// active. A later edit cannot change the queued snapshot; cancelling and
+/// re-arming would only postpone the flush.
+fn arm_save(
+    store: &Rc<RefCell<Store>>,
+    clock: &SaveClock,
+    task_slot: &SaveTaskSlot,
+    notices: &Rc<Notices>,
+) {
+    if clock.borrow().is_some() || task_slot.borrow().is_some() {
         return;
     }
     let store = Rc::clone(store);
     let fired = Rc::clone(clock);
+    let task_slot = Rc::clone(task_slot);
     let notices = Rc::clone(notices);
     let id = glib::timeout_add_local_once(Duration::from_millis(SAVE_DELAY_MS), move || {
         // One shot: the tick is spent. Dropping the id, not removing it — a
         // source that has already run cannot be removed.
         *fired.borrow_mut() = None;
-        if !store.borrow_mut().flush() {
-            notices.report(
-                NoticeKind::SaveFailed,
-                "failed to write queued session data".into(),
-            );
-        }
+        start_background_save(&store, &fired, &task_slot, &notices);
     });
     *clock.borrow_mut() = Some(id);
 }
@@ -112,6 +195,8 @@ pub struct AppState {
     notices: Rc<Notices>,
     /// The pending debounced write, if one is queued.
     save_clock: SaveClock,
+    /// The background write in flight, if any.
+    save_task: SaveTaskSlot,
 }
 
 impl AppState {
@@ -152,6 +237,7 @@ impl AppState {
             preferences: RefCell::new(loaded.preferences),
             notices,
             save_clock: Rc::new(RefCell::new(None)),
+            save_task: Rc::new(RefCell::new(None)),
         })
     }
 
@@ -208,13 +294,14 @@ impl AppState {
 
         let store = Rc::clone(&self.store);
         let clock = Rc::clone(&self.save_clock);
+        let task_slot = Rc::clone(&self.save_task);
         let notices = Rc::clone(&self.notices);
         let save_id = id.to_string();
         let weak = Rc::downgrade(&session);
         session.borrow_mut().subscribe(move |_change, _solves| {
             if let Some(session) = weak.upgrade() {
                 store.borrow_mut().schedule_session_save(&save_id, &session);
-                arm_save(&store, &clock, &notices);
+                arm_save(&store, &clock, &task_slot, &notices);
             }
         });
 
@@ -232,18 +319,19 @@ impl AppState {
         let session = Rc::new(RefCell::new(Session::new(solves)));
         let store = Rc::clone(&self.store);
         let clock = Rc::clone(&self.save_clock);
+        let task_slot = Rc::clone(&self.save_task);
         let notices = Rc::clone(&self.notices);
         let save_id = id.to_string();
         // Seeding does not emit a Session change, so queue it explicitly:
         // otherwise the imported solves would only reach disk if the user
         // later edited that session.
         store.borrow_mut().schedule_session_save(&save_id, &session);
-        arm_save(&store, &clock, &notices);
+        arm_save(&store, &clock, &task_slot, &notices);
         let weak = Rc::downgrade(&session);
         session.borrow_mut().subscribe(move |_change, _solves| {
             if let Some(session) = weak.upgrade() {
                 store.borrow_mut().schedule_session_save(&save_id, &session);
-                arm_save(&store, &clock, &notices);
+                arm_save(&store, &clock, &task_slot, &notices);
             }
         });
         self.sessions.borrow_mut().insert(id.to_string(), session);
@@ -284,8 +372,24 @@ impl AppState {
         self.save_index(&entries, &active);
     }
 
+    /// Wait for the background save, restoring failed files to the pending
+    /// set. The caller decides whether a failure needs reporting.
+    fn wait_for_save_task(&self) {
+        let task = self.save_task.borrow_mut().take();
+        let Some(SaveTask { handle, outcome }) = task else {
+            return;
+        };
+        let _ = handle.join();
+        if let Some(outcome) = outcome.lock().ok().and_then(|mut slot| slot.take()) {
+            self.store.borrow_mut().restore_failed(outcome.failed);
+        }
+    }
+
     /// Drop a deleted session from the cache and forget its queued write.
+    /// Wait for any background write first so it cannot recreate the file
+    /// after the delete.
     pub fn forget_session(&self, id: &str) {
+        self.wait_for_save_task();
         self.sessions.borrow_mut().remove(id);
         self.store.borrow_mut().drop_pending(id);
     }
@@ -296,6 +400,7 @@ impl AppState {
         if let Some(id) = self.save_clock.borrow_mut().take() {
             id.remove();
         }
+        self.wait_for_save_task();
         if !self.store.borrow_mut().flush() {
             self.report(
                 NoticeKind::SaveFailed,
