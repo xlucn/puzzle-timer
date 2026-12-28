@@ -12,7 +12,7 @@
 //! are only unique within one session).
 
 use std::cell::RefCell;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use gtk4 as gtk;
@@ -39,6 +39,9 @@ struct Row {
 struct Rows {
     /// Newest first — the order of the model.
     entries: VecDeque<Row>,
+    /// Solve id → chronological index, so a penalty edit does not scan every
+    /// solve just to find the rows whose windows changed.
+    positions: HashMap<u64, usize>,
 }
 
 fn average_text(value: f64) -> String {
@@ -76,6 +79,11 @@ impl Rows {
                 ao12: average_text(ao12[index]),
             })
             .collect();
+        self.positions = solves
+            .iter()
+            .enumerate()
+            .map(|(index, solve)| (solve.id, index))
+            .collect();
     }
 
     /// Add the newest solve, which sits at chronological `solves.len() - 1`.
@@ -92,6 +100,7 @@ impl Rows {
             ao5: average_at(solves, index, StatKind::Ao5),
             ao12: average_at(solves, index, StatKind::Ao12),
         });
+        self.positions.insert(solve.id, index);
     }
 
     /// Recompute the rows whose time or averages can have changed when the
@@ -101,37 +110,40 @@ impl Rows {
         if ids.is_empty() || solves.is_empty() {
             return Vec::new();
         }
-        let changed: HashSet<u64> = ids.iter().copied().collect();
         // A penalty changes the solve's own row and every window ending at
         // the next `ao12_size - 1` solves (ao5 is shorter, so included).
         let reach = window_spec(StatKind::Ao12).size.saturating_sub(1);
-        let mut affected = vec![false; solves.len()];
-        for (index, solve) in solves.iter().enumerate() {
-            if changed.contains(&solve.id) {
-                let end = (index + reach).min(solves.len() - 1);
-                for flag in &mut affected[index..=end] {
-                    *flag = true;
-                }
-            }
-        }
-
         let last = solves.len() - 1;
-        let mut positions = Vec::new();
-        for (index, solve) in solves.iter().enumerate() {
-            if !affected[index] {
+        let mut affected = Vec::with_capacity(ids.len() * (reach + 1));
+        for id in ids {
+            let Some(&index) = self.positions.get(id) else {
                 continue;
-            }
-            let position = last - index;
-            let Some(row) = self.entries.get_mut(position) else {
+            };
+            let end = (index + reach).min(last);
+            affected.extend(index..=end);
+        }
+        if affected.is_empty() {
+            return Vec::new();
+        }
+        affected.sort_unstable();
+        affected.dedup();
+
+        let mut model_positions = Vec::with_capacity(affected.len());
+        for index in affected {
+            let Some(solve) = solves.get(index) else {
+                continue;
+            };
+            let model_position = last - index;
+            let Some(row) = self.entries.get_mut(model_position) else {
                 continue;
             };
             row.time = format_solve(solve.time_ms, solve.penalty);
             row.ao5 = average_at(solves, index, StatKind::Ao5);
             row.ao12 = average_at(solves, index, StatKind::Ao12);
-            positions.push(position);
+            model_positions.push(model_position);
         }
-        positions.sort_unstable();
-        positions
+        model_positions.sort_unstable();
+        model_positions
     }
 
     fn at(&self, position: usize) -> Option<&Row> {
