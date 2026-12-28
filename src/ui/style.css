@@ -15,6 +15,14 @@
  * `src/ui/font_size.rs`).
  */
 
+/* macOS masks the window at the system corner radius; drawing a separate CSS
+ * radius inside that mask leaves a transparent slice at each corner. */
+window.csd.macos {
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+}
+
 /* ---- timer readout ------------------------------------------------------
  *
  * State colours are semantics, not styling: idle dimmed while waiting, red
