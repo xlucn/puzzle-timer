@@ -5,6 +5,13 @@ Notable changes to this project, most recent first.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- macOS window corners follow the system shape without transparent corner gaps.
+- The solve list shows the newest solve as new solves come in.
+
 ## [0.6.0] — 2026-12-28
 
 This release adds support for Stackmat-like timers, native packages for more
