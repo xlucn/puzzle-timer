@@ -50,6 +50,7 @@ jobs:
       label: ${{ steps.read.outputs.label }}
       version: ${{ steps.read.outputs.version }}
       suffix: ${{ steps.read.outputs.suffix }}
+      skip: ${{ steps.read.outputs.skip }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,22 +58,38 @@ jobs:
       - id: read
         run: |
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
-          # `v0.4.0-33-g58972eb` -> `0.4.0.r33.g58972eb`; a clone whose tag is
-          # missing falls back to the commit count and the short sha.
-          if describe=$(git describe --tags --long --match "v$version" 2>/dev/null); then
-            label=$(echo "$describe" | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g')
-          else
-            label="$version.r$(git rev-list --count HEAD).g$(git rev-parse --short HEAD)"
-          fi
+          skip=false
           # Only a tag is a release. Everything else is a development build, and
           # says so in its file names and in the version it reports.
           case "$GITHUB_REF" in
-            refs/tags/v*) suffix="" ;;
-            *) suffix="-nightly" ;;
+            refs/tags/v*)
+              label="$version"
+              suffix=""
+              ;;
+            *)
+              # `v0.4.0-33-g58972eb` -> `0.4.0.r33.g58972eb`; a clone whose tag is
+              # missing falls back to the commit count and the short sha.
+              if describe=$(git describe --tags --long --match "v$version" 2>/dev/null); then
+                label=$(echo "$describe" | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g')
+              else
+                label="$version.r$(git rev-list --count HEAD).g$(git rev-parse --short HEAD)"
+              fi
+              suffix="-nightly"
+              # `git push --follow-tags` pushes the branch and its tag together,
+              # which raises a branch push run and a tag push run for the same
+              # commit. The tag run builds and publishes the release; skip the
+              # duplicate branch run before any build job starts.
+              if [ "$GITHUB_EVENT_NAME" = "push" ] &&
+                [ "${GITHUB_REF#refs/heads/}" != "$GITHUB_REF" ] &&
+                git describe --tags --exact-match --match "v*" HEAD >/dev/null 2>&1; then
+                skip=true
+              fi
+              ;;
           esac
           echo "label=$label" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
           echo "Cargo.toml says $version; artifacts are named puzzle-timer-$label$suffix-*"
 
   # Debian testing is the current Debian with GTK 4.22/libadwaita 1.9; Debian
@@ -80,6 +97,7 @@ jobs:
   # native x86_64 runner; nothing is cross-compiled.
   deb:
     needs: version
+    if: needs.version.outputs.skip != 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -132,6 +150,7 @@ jobs:
   # native arm64 runner; nothing is cross-compiled.
   musl:
     needs: version
+    if: needs.version.outputs.skip != 'true'
     runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7
@@ -178,6 +197,7 @@ jobs:
 
   flatpak:
     needs: version
+    if: needs.version.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -220,6 +240,7 @@ jobs:
   # self-contained app.
   macos:
     needs: version
+    if: needs.version.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -345,6 +366,7 @@ jobs:
   # (RUST-PORT.md §11).
   windows:
     needs: version
+    if: needs.version.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -565,7 +587,7 @@ jobs:
   # version tag goes to `release` instead.
   publish:
     needs: [version, deb, musl, flatpak, macos, windows]
-    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
+    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') && needs.version.outputs.skip != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write # create and replace the release
@@ -625,7 +647,7 @@ jobs:
   # CHANGELOG section as the notes.
   release:
     needs: [version, deb, musl, flatpak, macos, windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && needs.version.outputs.skip != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
