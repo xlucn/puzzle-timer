@@ -119,7 +119,9 @@ Your solves, sessions and preferences are in `~/.local/share/puzzle-timer`
 (`$XDG_DATA_HOME/puzzle-timer`) on Linux,
 `~/Library/Application Support/puzzle-timer` on macOS, and
 `%LOCALAPPDATA%\puzzle-timer` on Windows. They are left alone on purpose;
-remove that directory only when you want the data gone too.
+remove that directory only when you want the data gone too. See
+[docs/files.md](./docs/files.md) for the complete installed and saved file
+layout.
 
 ## Flatpak
 

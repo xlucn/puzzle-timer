@@ -58,6 +58,9 @@ Here is what is done by me, at the current stage:
 
 ## Install
 
+For where the app installs its files and where solves and settings are saved,
+see [docs/files.md](./docs/files.md).
+
 ### Packages
 
 #### Arch Linux
