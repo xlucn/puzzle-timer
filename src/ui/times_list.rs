@@ -422,6 +422,9 @@ impl TimesList {
         self.rows.borrow_mut().append(solves);
         let id = solve.id.to_string();
         self.model.splice(0, 0, &[id.as_str()]);
+        // Prepending to the model keeps the old first row in view; the latest
+        // solve belongs at the top.
+        self.scroller.vadjustment().set_value(0.0);
         if !self.scroller.is_visible() {
             self.scroller.set_visible(true);
             self.empty.set_visible(false);
