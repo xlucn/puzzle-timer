@@ -9,6 +9,8 @@
 //! its own `MainContext::channel`; the UI drains it with
 //! `glib::spawn_future_local`.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
@@ -47,6 +49,11 @@ pub struct ScrambleWorker {
     jobs: mpsc::Sender<Message>,
     results: async_channel::Receiver<JobResult>,
     handle: Option<JoinHandle<()>>,
+    /// Highest sequence submitted through [`ScrambleWorker::submit_latest`].
+    /// The worker drops still-queued jobs older than this: the feed has
+    /// already discarded them and generating them would only delay the one
+    /// the user is waiting for.
+    latest: Arc<AtomicU64>,
 }
 
 impl ScrambleWorker {
@@ -54,6 +61,8 @@ impl ScrambleWorker {
     pub fn spawn(seed: String) -> Self {
         let (job_tx, job_rx) = mpsc::channel::<Message>();
         let (result_tx, result_rx) = async_channel::unbounded::<JobResult>();
+        let latest = Arc::new(AtomicU64::new(0));
+        let worker_latest = Arc::clone(&latest);
 
         let handle = std::thread::Builder::new()
             .name("scramble".into())
@@ -73,6 +82,11 @@ impl ScrambleWorker {
                         Message::Job(job) => job,
                         Message::Shutdown => break,
                     };
+                    // A request queued behind a slow scramble is obsolete once
+                    // a newer one has been submitted through submit_latest.
+                    if job.seq < worker_latest.load(Ordering::Acquire) {
+                        continue;
+                    }
                     let generator = if job.fast {
                         crate::core::scramble_types::fast_scramble_type(&job.type_id)
                             .unwrap_or(&job.type_id)
@@ -99,6 +113,11 @@ impl ScrambleWorker {
                         }
                         Err(error) => Err(error.clone()),
                     };
+                    // A newer request may have arrived while this one was
+                    // generating; the feed would drop this answer anyway.
+                    if job.seq < worker_latest.load(Ordering::Acquire) {
+                        continue;
+                    }
                     let answer = JobResult {
                         seq: job.seq,
                         type_id: job.type_id,
@@ -116,6 +135,7 @@ impl ScrambleWorker {
             jobs: job_tx,
             results: result_rx,
             handle: Some(handle),
+            latest,
         }
     }
 
@@ -123,6 +143,14 @@ impl ScrambleWorker {
     /// Returns `false` when the worker thread has already stopped.
     pub fn submit(&self, job: Job) -> bool {
         self.jobs.send(Message::Job(job)).is_ok()
+    }
+
+    /// Queue a job as the newest request, letting the worker skip any older
+    /// jobs still waiting in the queue. Used by the scramble feed, whose
+    /// sequence numbers are monotonic.
+    pub fn submit_latest(&self, job: Job) -> bool {
+        self.latest.fetch_max(job.seq, Ordering::AcqRel);
+        self.submit(job)
     }
 
     /// The channel of finished jobs. Clone it for the main-loop future.
@@ -199,6 +227,31 @@ mod tests {
         let answer = worker.results().recv_blocking().expect("a result arrives");
         assert_eq!(answer.seq, 7);
         assert!(answer.result.is_err() || answer.result.is_ok_and(|p| p.scramble.is_empty()));
+    }
+
+    #[test]
+    fn a_latest_submission_drops_queued_older_requests() {
+        let worker = ScrambleWorker::spawn("42".into());
+        for seq in 1..=3 {
+            assert!(worker.submit_latest(Job {
+                seq,
+                type_id: "333".into(),
+                length: 0,
+                pre_scramble: String::new(),
+                with_image: false,
+                fast: false,
+            }));
+        }
+        // The worker may have started the first request before the newer ones
+        // were queued; either way the last submitted sequence arrives and
+        // nothing newer than it does.
+        loop {
+            let answer = worker.results().recv_blocking().expect("a result arrives");
+            assert!(answer.seq <= 3);
+            if answer.seq == 3 {
+                break;
+            }
+        }
     }
 
     #[test]

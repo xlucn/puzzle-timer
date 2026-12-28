@@ -10,7 +10,7 @@ impl App {
             return;
         };
         let prefs = self.preferences.borrow();
-        let submitted = self.worker.borrow().submit(Job {
+        let submitted = self.worker.borrow().submit_latest(Job {
             seq: request.seq,
             type_id: request.type_id.clone(),
             length: request.length,
