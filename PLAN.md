@@ -1,1549 +1,28 @@
-# Puzzle Timer — implementation plan
+# Puzzle Timer — development history
 
 A native Linux cube timer that works like <https://cstimer.net/>, built with
-GTK4 + libadwaita via node-gtk. This is the durable plan and the handoff
-artifact between sessions. **It is ~140 KB: read it by section, never end to
-end.** `§6` is most of it, and the `M0`–`M6` log there is history, not a task
-list.
+GTK4 + libadwaita. This file records how the app was built and keeps the
+decisions, measurements and open work together. **It is ~140 KB: read it by
+section, never end to end.** Unfinished work is at the top; the milestones
+below are the chronological landing history.
 
-- **Cold start:** §7 → *Where things stand*, the milestone table at the top of
-  §6, then the one `###` block for the current milestone. Nothing else.
+- **Open work:** [Open work](#open-work) — M17's Flathub half and the M19 Vala
+  comparison on hold.
+- **How it was built:** [6. Milestones](#6-milestones) — landing blocks oldest
+  first, then the post-M18 work.
 - **A rule cited by number:** `decision N` in §4 is the numbering source
   comments and `AGENTS.md` use (`decision 15` = touch).
-- **A measurement:** §5. **History:** the landed blocks in §6, on demand.
+- **A measurement:** §5. **Reference:** §1 scope, §2 stack, §3 architecture,
+  §7 session handoff.
 - **Jump:** `grep -n '^## ' PLAN.md` for sections, `grep -n '^### M'` for
   milestones, `grep -n 'decision N'` for a decision.
-- §1–§3 are short: scope, stack, module boundaries.
 
 ---
 
-## 1. Scope
+## Open work
 
-**MVP (M0–M5):** timers, scrambles, sessions, statistics.
-
-**Scheduled (M7–M19, decided 2026-10-05; M16 added 2026-10-06, M8 added
-2026-10-10, M18/M19 added 2026-11-10; queue reordered 2026-10-16, then again
-on 2026-11-10).** M18, M16 and M17 have landed; the remaining scheduled work
-is **M17's Flathub half**. M19 is the Vala comparison the user asked for after
-Rust, put on hold on 2026-12-24. Stackmat-compatible external timers landed
-post-M18 on 2026-12-19 as a Linux audio-input feature. `v0.3.0` landed on
-2026-11-10 as the last TypeScript/node-gtk release; that tree is frozen on
-branch `legacy` and is no longer developed. M13 landed 2026-10-22 as `0.1.0`,
-M15 on 2026-10-31 as a viable phone verdict, M8/M9/M10 on 2026-11-06, M11 on
-2026-11-08 and M12 on 2026-11-10. M14 (touch) landed on 2026-10-23, M7 (size
-preferences) on 2026-10-28.
-Numbers are stable identifiers, not queue positions (§6). Three of the
-adjacencies are dependencies rather than preferences: i18n lands ahead of
-every string-heavy feature, so those are written translated instead of swept
-afterwards; M13 came before M16 because an AUR package needs a name, an icon
-and a tag to point at; and the port (M18) comes before the packages because
-packaging the temporary Node runtime was only ever a stopgap.
-
-- **M13 — release readiness (landed 2026-10-22).** Versioning from
-  `package.json` through `platform/meta.ts`, a CHANGELOG for every tagged
-  stage, an About dialog that matches reality (version, repository, issue
-  URL, release notes parsed from the changelog, `GPL_3_0`), a README written
-  by the author that states plainly how AI/LLM assistance was used, a
-  hand-drawn icon with a symbolic variant, the public name **Puzzle Timer**,
-  the app id `io.github.xlucn.PuzzleTimer`, and the `v0.1.0` tag — see §6
-  M13 and §7.
-- **M14 — touch input, and the narrow-window leftovers (landed 2026-10-23).**
-  A solve starts with a finger or a click-and-hold, not only with Space:
-  touch-hold anywhere in the main content mirrors Space exactly (decision
-  15), inspection gained its missing cancel button in the header, the
-  scramble and bottom bar clear away while inspecting or solving, and the
-  **360×360 diagram/timer overlap** was re-measured and fixed — it
-  was real below 640 px wide, and the layout now sheds the picture there (see
-  §6 M14).
-- **M15 — phone runtime (landed 2026-10-31 — viable).** Tested on a Nura edge
-  phone (postmarketOS/Alpine, aarch64, musl, Phosh): Node 24 + `tsx` +
-  `node-gtk`, GTK 4.24 / libadwaita 1.10, audio through `paplay`, and the full
-  touch checklist pass. The verdict is in §6; it reopened packaging as a
-  scoped Alpine package, which the user replaced with Flatpak on 2026-11-18
-  (§6 M17). M16's AUR slice was already open.
-- **M7 — size preferences (landed 2026-10-28).** Timer readout, scramble text
-  and scramble diagram sizes, each a *scale* handed to `layoutFor()` rather
-  than a replacement for its own numbers (decision 14). The sizes it scales
-  are now continuous functions of the window (decision 16).
-- **M8 — scramble type options.** csTimer's per-type controls: the scramble
-  **length / count** (number of scrambles for MBLD, move counts for
-  random-move types), **neutral orientation**, **pre-scramble** rotations and
-  the `444wca → 444m` fast alias. The **case filter is documented as blocked
-  upstream** — `cstimer_module` does not export `getExtra`/`rndState`, so it
-  would take an upstream change or a re-implementation of the case-filter
-  tables. Independent of every other milestone; evidence and design calls in
-  §6.
-- **M9 — i18n (landed 2026-11-06, gettext since 2026-11-15).** A `t()` over
-  gettext catalogs: `src/locales/en.rs` is the source of truth and its values
-  are the msgids, `po/*.po` translate them, and a test proves completeness.
-  A `language` preference (`system | en | zh-CN`, restart to apply); counts
-  take the form the `.po` header's plural rule asks for.
-- **M10 — csTimer-compatible import/export (landed 2026-11-06).** One JSON
-  codec, both directions (was "dropped as not needed" on 2026-09-30;
-  reinstated by decision 2026-10-05). Format evidence in §5, decisions 11–12
-  in §4.
-- **M11 — records and statistics (landed 2026-11-08).** PB history (value,
-  date, how long it stood), σ / best / worst / range, ao50/ao100/ao1000,
-  per-day activity (solves/day, current + longest streak, best day), in a
-  three-tab Statistics dialog (`Adw.ViewStack`).
-- **M12 — charts (landed 2026-11-10).** Time distribution and trend, with
-  the math in `core/charts.ts` ported from csTimer's `src/js/stats/trend.js`
-  and `src/js/stats/distribution.js` (GPL — port the math, not the DOM), and
-  `Gtk.DrawingArea` + Cairo line/bar drawing in `ui/charts.ts`. Stats already
-  live in `core/`, so the charts are rendering-only on top.
-- **M16 — AUR package (Rust).** `packaging/aur/PKGBUILD` for
-  **`puzzle-timer-git`**, tracking `main` and built through Meson so the
-  desktop entry, icons and gettext catalogs install with it, depending on the
-  system JavaScriptCore. No Node, no node-gyp, no ABI-specific binding, no
-  launcher that has to `cd` first. **Landed 2026-11-16**; pushing it to the
-  AUR is the user's step, and a release package is the next tag's job. The
-  dependency trade-off is in §6.
-- **M17 — Flatpak (opened 2026-10-31 by M15; repurposed 2026-11-18).**
-  Originally an aarch64 `apk` for the phone M15 proved; the user dropped
-  Alpine and put **Flatpak** in the slot instead — a local build against
-  `org.gnome.Platform//51` first, Flathub later. The runtime carries GTK 4.24,
-  libadwaita 1.9 and JavaScriptCore 6, so the sandbox needs no bundled engine,
-  which is the same trade-off the AUR package makes against Arch's
-  `webkitgtk-6.0`. Details in §6.
-- **M18 — Rust port (scheduled 2026-11-10).** Rewrite the app in Rust with
-  `gtk4-rs`/`libadwaita-rs`, keep `cstimer_module` by embedding it in
-  JavaScriptCore rather than porting it, and reach byte-for-byte feature
-  parity with v0.3.0 on the same data files. This is the milestone that
-  retires the temporary Node stage; §6 has the port surface, the module
-  boundary and the engine decision.
-- **M19 — Vala comparison (scheduled after M18/M16/M17, 2026-11-10; on hold
-  2026-12-24).** Build the same vertical slice in Vala, with JSC through the
-  installed vapi, and compare the two ports on porting effort, build and
-  package size, maintainability and runtime behaviour. It is a comparison,
-  not a promise to ship Vala; if Vala wins, it reopens M16/M17 rather than
-  running a second app forever. Evidence and the module probe are in
-  [RUST-PORT.md](./RUST-PORT.md) §10. The user put this on hold on 2026-12-24;
-  the comparison branch and plan stay as reference.
-
-**Explicitly out of scope for now:**
-- Bluetooth smart cube support (decided: not in v1)
-- Virtual cube, solvers, batch generators, cross-session stats
-- Packaging/distribution (personal use only for now) — **two exceptions:**
-  an AUR package, scheduled as M16 (decided 2026-10-06), and a Flatpak, which
-  M17 carries since 2026-11-18 (it was an Alpine package from M15 until the
-  user swapped it). Deb and AppStream *publishing* stay closed; the metainfo
-  file Flathub requires is M17's second half.
-
-**Landed post-M18 feature:**
-- **Stackmat-compatible external timers (2026-12-19, `2518a61`).** The
-  timer's 1200-baud serial protocol is decoded from a 3.5 mm audio input
-  through PipeWire/PulseAudio; no `serialport` package or udev rule. See
-  `### External timers` in §6. Windows capture and USB-audio adapters are out
-  of scope for now.
-
----
-
-## 2. Stack decision (resolved)
-
-| Choice | Verdict |
-|---|---|
-| `gtk4-rs` + `libadwaita-rs` + JSC | **Chosen for the port (M18, 2026-11-10).** Native Rust; the installed `gtk4` 0.11.5 binds GTK 4.24 and `libadwaita` 0.9.2 binds libadwaita 1.9 APIs (the 1.10-only accessors are unused). JSC 2.54 embeds `cstimer_module` with no Node runtime and a small binary. |
-| `node-gtk` + libadwaita | **Legacy.** Chosen for v0.3.0 and frozen there on branch `legacy`; the temporary stage M18 replaces. Active (last push 2026-07), Adwaita first-class, TypeScript scaffold, CSS hot-reload, prebuilds for Node 22/24/26. |
-| `cstimer_module` npm | **Chosen, still.** Official (author `cs0x7f`), v0.1.5 released 2026-02, pure JS, GPL-3.0, 206 scramble types + SVG images. M18 vendors the same bundle and embeds it in JSC instead of installing the npm package. |
-| Vala + JSC | **M19 comparison (full parity, branch only).** A second, later port with the installed vapi, measured against Rust; `main` stays Rust after it. See [RUST-PORT.md](./RUST-PORT.md) §10. |
-| GJS (GNOME's JS runtime) | **Rejected**, despite better long-term maintainability (GNOME-backed, no ABI churn). See evidence in §5. |
-| Electron / WebView wrapper | Rejected — user wants native GTK only, no web stack. |
-| Python + PyGObject / Rust | Rejected — awkward fit for the JS scramble module. **Revisited 2026-10-08:** embedding the module in a Rust JS engine works and is byte-identical across 206 types, so Rust is no longer ruled out on *this* ground — see [RUST-PORT.md](./RUST-PORT.md). Python alone stays rejected (measured ~190× slower). **Rust chosen 2026-11-10.** |
-
-**License:** GPL-3.0-or-later (LICENSE file). Required by `cstimer_module` and
-permitted for porting
-csTimer's GPL source. Compatible with GTK/Libadwaita (LGPL) and node-gtk (MIT).
-
----
-
-## 3. Architecture
-
-> **Main is the Rust port since 2026-11-10 (M18).** The tree below describes
-> the v0.3.0 node-gtk app, preserved on branch `legacy`; M18 replaces it
-> module by module in the same directories. The boundaries are the part that
-> carries over: pure core, platform/IO, UI-only GTK, and a scramble worker
-> that never runs on the main thread.
-
-```
-src/
-├── main.ts              bootstrap: Adw.Application, window, header, actions
-├── core/                ★ pure TypeScript — NO `gi:`, NO Node APIs
-│   ├── timer.ts          state machine: idle → holding → ready → running → stopped
-│   │                     (+ WCA inspection: 15 s → +2, 17 s → DNF, splits)
-│   ├── time.ts           formatting, penalty math, DNF-as-∞, inspection clock
-│   ├── stats.ts          ao5/ao12/mo3/aoX trimming, best single/avg, PB target
-│   ├── session.ts        Solve & Session models, CRUD, undo, penalties, comments
-│   ├── sessionLibrary.ts session index rules: names, ids, active, scramble type
-│   ├── scrambleTypes.ts  206-type catalogue + 44-group menu (data-driven)
-│   ├── scrambleFeed.ts   prefetch state machine: type switch / advance / ready
-│   └── preferences.ts    Preferences shape, defaults, per-field validation
-├── scramble/
-│   ├── worker.ts         worker_threads host for cstimer_module
-│   ├── protocol.ts       typed request/response messages worker ↔ main
-│   ├── cstimerLang.ts    type-id → cstimer_module language-table mapping
-│   └── service.ts        prefetch queue — next scramble is always warm
-├── platform/
-│   ├── store.ts          atomic JSON persistence in XDG data dir (Node fs)
-│   ├── random.ts         CSPRNG seeding (crypto.getRandomValues)
-│   └── audio.ts          inspection beeps — pre-rendered C6 WAV pulses played
-│                         fire-and-forget: pw-play → paplay → gst → aplay
-├── ui/                   GTK widgets only; talks to core via callbacks
-│   ├── timerLabel.ts     monospace digits; gray/red/green/white + inspection
-│   ├── scrambleTypeButton.ts  header: icon-only type chooser button (J)
-│   ├── scrambleTypeTitle.ts   header: Adw.WindowTitle — category / type
-│   ├── scrambleTypePicker.ts  shared Adw.Dialog chooser (opened by one button)
-│   ├── scramblePanel.ts  scramble text + Gtk.Picture diagram (docked)
-│   ├── timesList.ts      Gtk.ColumnView of solves
-│   ├── statsStrip.ts     ao5/ao12 line under the timer
-│   ├── statsPanel.ts     statistics (Adw.Dialog)
-│   ├── sessionMenu.ts    session radio-menu (Gtk.MenuButton + Gio.Menu)
-│   ├── shortcuts.ts      Adw.ShortcutsDialog (built fresh on app.shortcuts)
-│   ├── preferences.ts    Adw.PreferencesDialog: Timer / Appearance / Scramble
-│   └── stringExpression.ts  makeStringExpression() — string search (decision 10; the
-│                         Preferences ComboRow dropped it 2026-10-06, see decision 10)
-```
-
-### Why the boundary matters
-- `core/` purity makes the timer state machine and stats math testable with
-  Vitest without a display server.
-- It is also the insurance policy: if node-gtk ever becomes unmaintainable
-  (single maintainer, per-Node-major prebuilds), a GJS port would touch only
-  `ui/` + `platform/` + `scramble/`, carrying `core/` and its tests untouched.
-
----
-
-## 4. Key technical decisions
-
-1. **Timing precision** — capture start/stop with `GLib.get_monotonic_time()`
-   (µs) inside the key handler, never in the paint callback. Display is just
-   formatting an interval, refreshed on a 16 ms `GLib.timeout_add` while
-   running. csTimer itself only shows milliseconds, so this is parity.
-
-2. **Hold-space logic** — GTK4 does not expose keyboard auto-repeat, so track
-   held keys locally and ignore repeat presses. Configurable hold threshold
-   before the timer turns green (csTimer's "time of keeping space down").
-
-3. **Scramble prefetch** — worker thread + queue. Generate the *next* scramble
-   while the user is solving so it is ready the instant they finish.
-
-4. **Native layout (not the csTimer webpage layout):**
-   - `Adw.OverlaySplitView`: solve list as a sliding sidebar over the content,
-     auto-collapsing on narrow windows.
-   - Center column: scramble text (monospace, display only — copy lives on
-     the header's copy button, `Ctrl+C`) → big timer →
-     ao5/ao12 label strip.
-   - Two headers (layout F, 2026-10-01): the **sidebar's** header carries
-     the app name and the app menu (About / Keyboard Shortcuts / Quit),
-     with the session switch as a row under it; the **content** header
-     carries the sidebar toggle, the scramble type button (two dropdowns
-     until 2026-10-04),
-     refresh and an app-functions menu (empty until M4+ fills it).
-   - Statistics in an `Adw.Dialog`; settings in `Adw.PreferencesDialog`.
-   - `Adw.ToastOverlay` for undo ("Solve deleted [Undo]"), `Adw.StatusPage`
-     for the empty state.
-
-5. **`Gtk.ColumnView`, not `Gtk.ListBox`** — ListBox builds every row and a
-   session can hold thousands of solves; ColumnView is virtualized.
-
-6. **Storage** — one JSON file per session under `GLib.get_user_data_dir()`,
-   atomic write (temp file + rename) after each solve, debounced. Revisit only
-   if profiling shows a problem (`node:sqlite` is built into Node).
-
-7. **Where per-solve actions live — the toolbar, not a context menu.**
-   Select row(s) and act from the footer bar under the list (a
-   `Gtk.ActionBar` revealed on selection); M4 puts `+2`, `DNF`, comment and
-   delete there, acting on the whole multi-row selection. Deliberately **no
-   `Ctrl+Z`**: a shortcut that *deletes* a record is not intuitive (user
-   call, 2026-10-01) — deletions are undone from their toast instead. The
-   other csTimer-parity shortcuts stay: `Ctrl+1/2/3` = OK/+2/DNF on the
-   latest solve, `Alt+1-7` scramble types.
-
-8. **SVG scramble images** — GTK4 has no SVG support; use `Rsvg-2.0` via GI
-   → `Gtk.Picture` (typelib confirmed present on this machine).
-   **Superseded 2026-10-08 (user call)**: the machine is on GTK 4.24, and
-   `Gtk.Svg` (since 4.22) renders in-process — crisper at any scale, ~2-3×
-   faster to load (measured 0.6-2.9ms vs 1.9-8.2ms per image), and it drops
-   the Rsvg/GdkPixbuf imports and the `Rsvg-2.0` typelib from
-   `generate-types`. The tier caps first moved into the SVG's rewritten
-   viewport (probe: a Gtk.Picture size request only raises the minimum — the
-   paintable's intrinsic size wins, so requests cannot enforce the cap);
-   **decision 16** replaced that with a pinned box — the SVG is parsed once at
-   its own size and the box's spacer carries the cap, so a resize re-parses
-   nothing.
-   Caveat found by probe: a few types (megaminx, FTO, multi-blind relays)
-   carry CSS that Gtk.Svg's minimal style support declines — the image still
-   renders, with warnings on stderr; visually verify those three.
-
-9. **Wayland** — no global key grabs. Hold-space works only while the window
-   is focused (same as csTimer in a browser tab). GlobalShortcuts portal is a
-   possible later addition, not in MVP.
-
-10. **Scramble-type selector — two dropdowns, not one searchable list.**
-    *Superseded for the header on 2026-10-04* — the header showed one
-    ellipsizing button (`scrambleTypeButton.ts`; icon-only with the text in
-    an `Adw.WindowTitle` since 2026-10-08) — but the reasoning and the
-    search gotcha still stand for any `Gtk.DropDown` holding strings, and the
-    Preferences `ComboRow` is one. Mirrors
-    csTimer's own two-level menu: 44 categories → plain type names (names are
-    unique *within* a group, verified — 0 intra-group duplicates, so no
-    `group · name` prefixes needed). GTK search gotcha: `Gtk.DropDown`'s search
-    is a no-op unless an `expression` is set — `newFromStrings()` passes NULL
-    and `set_enable_search(true)` alone silently does nothing. Setting the
-    `expression` *property* from node-gtk aborts the process
-    (`Unhandled GValue type: GtkExpression`), so build it in the constructor:
-    `Gtk.DropDown.new(model, Gtk.PropertyExpression.new(GObject.typeFromName('GtkStringObject'), null, 'string'))`,
-    plus `setSearchMatchMode(SUBSTRING)` (the default PREFIX misses "roux" in
-    "3x3x3 Roux"). Swapping a level-2 model from JS resets `selected` → 0 and
-    emits `notify::selected`; guard the callback while swapping.
-    *Amended 2026-10-06* — only half of this was ever load-bearing. The
-    Preferences `ComboRow` no longer sets an expression: rendered side by
-    side, with and without, it drew an identical selected label and an
-    identical popover (GTK 4.22.5 / libadwaita 1.9.4), so "the default
-    factory has nothing to show" was wrong for *display* — what needs the
-    expression is *search* (ComboRow: "Search requires
-    AdwComboRow:expression to be set"). `tools/prefs_probe.mjs` now asserts
-    the label renders, the tripwire for a libadwaita release that stops
-    doing it; `stringExpression.ts` stays for the searchable dropdowns
-    (shrink_demo A/A2).
-
-11. **i18n — gettext over one English msgid table.**
-    `src/locales/en.rs` exports the message table, and those values *are* the
-    msgids: `po/*.po` translate them, `msgfmt` compiles them, `build.rs` runs
-    it during `cargo build`. The lookup is installed into `src/core/i18n.rs`
-    from `src/platform/i18n.rs` (`setlocale`, `bindtextdomain`, `LANGUAGE`),
-    so `core/` stays pure (rule 1): no libc, no `.mo`, and `t()` is
-    unit-testable with a stand-in lookup. Completeness moves from the compiler
-    to `tests/i18n_catalogs.rs` — every key translated, no placeholder lost,
-    template in step — because gettext's fallback to the msgid would otherwise
-    ship English. Each `.po` header's `Plural-Forms` decides the form of a
-    count, which hand-written plural matches cannot do for a language with
-    more than two. The runtime is still a module-level lookup plus
-    `t(key, params)`, deliberately *not* a translator object threaded through
-    every widget factory (that would touch every call site for no testability
-    gain). The language lives in `Preferences` and applies at **startup**:
-    headers and menus are built once, so changing it shows a "restart to
-    apply" toast instead of a live re-render. English duplicates share a
-    translation — gettext identifies a message by its text, not by our key.
-
-12. **csTimer file compatibility — a pure codec, and what the export must
-    contain.** Parsing and serialising live in `src/core/csTimerFormat.ts`
-    (pure, round-trip tested); only the file chooser and the toast are UI.
-    Two findings from reading csTimer's `export.js` and `lib/storage.js`
-    shape the export: `loadData()` runs `localStorage.clear()` when the file
-    has a `properties` key, and `storage.importAll()` **overwrites** slots
-    `1…sessionN` rather than merging — so importing into csTimer is a
-    **restore**, not an append. Our export carries
-    `properties = { sessionN, sessionData }`; a real csTimer export (measured
-    2026-11-07) carried no `sessionN` even with all 15 session keys, so
-    csTimer derives the count — `sessionData` is the load-bearing half and
-    the count is belt-and-braces. csTimer resets its own settings to defaults
-    in that case; there is no way to preserve settings we were never given,
-    and exporting adds no warning step — the save dialog is the whole flow.
-    Import *from* csTimer is the safe direction and creates one new session
-    per file session (`SessionLibrary` already dedupes names).
-
-13. **Statistics growth — one incremental sorted window, not repeated sorts.**
-    `bestWindow()` used to sort every window it inspected; adding ao1000
-    would have meant ~40 M comparisons over a few thousand solves, and
-    `sessionStats()` runs on dialog open, where a 0.5 s freeze is not
-    acceptable. M11 replaced it with an **incrementally maintained sorted
-    window**: binary-search insert/remove, and the trimmed mean read off
-    running sums in O(1) (`meanWindow` stays the plain-array reference the
-    tests speak to). Measured on 50 000 solves: `sessionStats()` 68 ms, all
-    seven PB histories 29 ms, activity 11 ms. Charts (M12) keep the split the
-    rest of the app uses — binning and series math in `core/`, drawing in
-    `ui/` — and no Cairo text (rule 6), so axis labels are
-    `Gtk.Label`/Pango overlays.
-
-14. **Size preferences scale the layout's own numbers, they never replace
-    them.** Three new
-    preferences — timer readout, scramble text, scramble diagram — each a
-    multiplier clamped by `normalizePreferences`. `layoutFor()` takes them and
-    applies them to its *own* outputs, so `src/core/layout.ts` stays the only
-    file that may hold a threshold (the rule its header already states): the
-    layout keeps deciding relative growth and the no-clip invariant, and a
-    preference only changes how much of it the user gets. What the scales do
-    to each output — timer px = the layout's size × scale;
-    `scrambleChars` = base ÷ text scale, because a bigger font fits fewer
-    characters in the same width, while `scrambleMaxHeight` (px) × scale
-    because the same lines are taller; `diagramMax*` × scale. Two
-    implementation notes, as landed: the scales are applied *after* the
-    layout is finished (**decision 16** replaced the tiers with one curve,
-    which the same "scale it last" rule survives), and the bases live in
-    `layout.ts`, so
-    `src/ui/` is handed px rather than owning a class per size; GTK4 CSS has
-    no custom properties, so `src/ui/fontSize.ts` keeps one inline sheet per
-    dynamic selector, installing the new one before removing the old. And
-    `scramblePanel.ts` no longer keeps a cap of its own — its caps start
-    unset and every layout pass fills them from the curve, because a third
-    source of diagram size would be a bug waiting to happen.
-
-15. **Touch is the same input model as the keyboard, not a second one.**
-    `Timer` already speaks strings: `keyDown('space', now)` / `keyUp('space',
-    now)` is what Space does and `keyDown('escape', now)` is what cancels an
-    inspection. A `Gtk.GestureClick` on the main content view emits *those
-    same calls*, so
-    the hold threshold, the inspection countdown, the +2/DNF grading and the
-    "a press while running stops the solve" rule carry over with **no new
-    state-machine code and no second set of timings to keep in step**. The
-    guards the keyboard path already has must be mirrored — a focused text
-    entry owns the press, and press-while-running outranks everything else.
-    The list keeps GTK's own Ctrl/Shift-click multi-select: touch has no
-    modifier, and a custom toggle was not worth its code. Deletion stays on
-    the footer's Delete button and its two-step `remove()`/`restore()` undo
-    toast, so there stays exactly one deletion path and one undo. Mouse and
-    touch share
-    `Gtk.GestureClick`, which is why this also gives a desktop user
-    click-and-hold to start — a behaviour change worth knowing about before
-    it ships, not a side effect to discover after.
-
-16. **Sizes are one continuous function of the window; only structure stays
-    tiered** (supersedes the size half of the tier model; the structural
-    bands remain). The five width bands stepped the readout at 480/1200/1600
-    and drove every cap from a tier table, so a resize jumped and every new
-    size meant a new band. Now `layoutFor()` computes the readout as
-    `96 × (width/900)^0.55`, clamped by `0.22 × height` and into [72, 224]
-    (floor 72 = the no-clip floor measured at the window floor; 96 at 900
-    keeps the default window's size; 4K lands ~213), the scramble text is a
-    share of that readout (18/96, i.e. 18 px at 900) floored at the 18 px it
-    was fixed at before the curve, so a phone keeps a readable size, and
-    capped by the readout's 224 (42 px); the scramble slot is
-    `0.25 × height` clamped to [90, 240] and
-    the diagram box is `0.3 × √(width × height)` tall (floored at 90) — the
-    window's linear size, i.e. the square root of its area, so a portrait and
-    a landscape window of the same area get the same picture and rotating the
-    window cannot change it — and as wide as that height times the widest
-    diagram shape (2.1), with no upper cap. Two clamps keep it fitting: a
-    window more than 2.25:1 is held to `0.45 × height` (the area rule asks for
-    more room than the lower area has), and the wide copy stops where the
-    readout's own width (2.5 em of `timerPx`), the split view's minimum
-    sidebar (240) and the box's end margin (16) begin, so a 2:1 picture cannot
-    outgrow the window beside the timer. The stacked copy is clamped to the
-    content width minus 48, and the panel trims the width request to the
-    on-screen picture's own aspect so a 4:3 diagram does not reserve a 2:1
-    column. *(2026-11-01, user call: the wide picture was smaller than a
-    tall-narrow one on a smaller window — the width used to be
-    `0.2 × window width`, a width rule for a box whose picture is
-    height-bound, so a 2:1 diagram was clipped beside the timer. The height
-    rule that replaced it made a rotated window differ — 640×360 got 108 px
-    and 360×640 got 189 — so the size moved to the window's area. The 260 cap
-    went the same day, on request: a big window keeps growing the picture.)*
-    `BREAKPOINTS` keeps
-    only `selectorRowMax`
-    (540), `drawerMax` (800, plus a height-only `shortMax` for shedding the
-    diagram) and the floor. Sizes read the **window**, never the measured
-    content area — otherwise Ctrl+B docking the sidebar would change the
-    font. Consequences, as landed: two breakpoints instead of five
-    (`breakpoint_probe` walks both, 4 applies / 4 unapplies over 6 steps);
-    the `[layout]` line is debounced 150 ms so a drag reports once instead of
-    once per pixel; and `scramblePanel` parses each SVG **once** at its own
-    size and pins the box with `Gtk.Overlay` + a spacer (overlay children do
-    not count in the size request), so a resize re-parses nothing —
-    `Gtk.Svg` rasterizes at paint time (`tools/diagram_box_probe.mjs`). The
-    parse is accepted when the paintable's whole-px size is the declared size
-    floored/ceiled/rounded: 74 of the 177 images declare fractional
-    dimensions (4x4 is 526×392.667) and an exact comparison hid them all.
-
----
-
-## 5. Research evidence (measured, not assumed)
-
-### System environment (verified on this machine)
-| Item | Value |
-|---|---|
-| GTK4 | 4.22.5 |
-| libadwaita | 1.9.4 (has OverlaySplitView, Adw.Dialog, PreferencesDialog) |
-| Typelibs present | Gtk-4.0, Adw-1, Rsvg-2.0, Gst-1.0 (full GStreamer), Pango, Gio, GLib |
-| Node | v26.10.0 (node-gtk ships a Node 26 prebuild) |
-| GJS | 1.88.1 installed (used for the comparison below) |
-
-Nothing needs to be installed before starting.
-
-### `cstimer_module` (v0.1.5, tested locally)
-- Full API surface: `getScrambleTypes`, `getScramble`, `setSeed`, `setGlobal`,
-  `getImage`. **Scrambles and SVG images only** — no timer, stats, sessions,
-  or solvers. The other ~90% of the app is written here.
-- Loads in Node in 33 ms, 206 scramble types.
-- **Blocking measurements (reason for the worker):**
-
-  | scramble | time |
-  |---|---|
-  | 3x3 random-state | ~51 ms |
-  | 4x4 WCA random-state | **~1194 ms** |
-  | 5x5 / 7x7 / clock (random-move) | <1 ms |
-
-- Pure JS, CommonJS bundle, no native deps. Also ships a `postMessage`
-  worker protocol in the bundle.
-
-### GJS vs node-gtk (why node-gtk won)
-Ran against GJS 1.88.1 installed locally:
-- `import cstimer_module` → `ReferenceError: $ is not defined`; with shims →
-  `$.isArray` → `$.UDPOLY_RE`. The bundle only takes its clean export path
-  under CommonJS; under ESM it expects csTimer's *extended* jQuery. Not a
-  config fix — a porting project.
-- `typeof Worker === 'undefined'` → no workers, so the 1.2 s 4x4 scramble
-  would freeze the GJS main loop with no escape hatch.
-- `globalThis.crypto === undefined` → `cstimer_module` would fall back to
-  timestamp seeding (weak/predictable scrambles) unless seeded manually.
-- Plus: no npm (stackmat needs `serialport`), no stock TS/test tooling.
-
-GJS wins on maintainability (GNOME-backed, no ABI churn, ships with the
-desktop); node-gtk wins on capability for this app's dependencies. The pure
-`core/` boundary is what keeps the GJS option open.
-
-### node-gtk risks and how this plan dodges them
-| Open issue class | Mitigation |
-|---|---|
-| Segfaults in custom widget subclassing | Stock widgets + CSS only (rule 5) |
-| Cairo toy text API broken (`textExtents` returns `{}`) | Pango / `Gtk.Label` (rule 6) |
-| GStreamer unref issue | Audio isolated in `platform/audio.ts`; `pw-play` subprocess fallback |
-| Memory consumption report | **Checked at M3** (see §6): 10 000 solves cost ≈ +26 MB, scrolling adds nothing |
-| Single maintainer / per-Node ABI prebuilds | Pure `core/` keeps a runtime swap cheap |
-| Key events eaten by the focused widget (found in M0: the header `MenuButton` swallowed Space, so the timer never saw it) | `EventControllerKey` in **CAPTURE** phase on the window |
-| `@dim_label_color` silently renders white in GTK4/libadwaita (found in M0: dim text was invisible) | Dim text with `alpha(@window_fg_color, 0.55)`; stick to `@window_fg_color`, `@success_color`, `@error_color`, `@warning_color` |
-| X11 window screenshots go stale under XWayland (found in M0: `XGetImage` kept returning an old frame while the app painted fine) | For visual checks, force a repaint (resize the window) before capturing, and trust tick logs over screenshots for timing |
-
-### csTimer data-file format (read from csTimer's source, 2026-10-05)
-
-Read out of `cs0x7f/cstimer` @master — `src/js/export.js` (writes and loads
-the file), `src/js/lib/storage.js` (`exportAll`/`importAll`),
-`src/js/lib/tdconverter.js` (the importer's format sniffer). GPL; porting
-the *format* is covered by the same "math, not the DOM" rule as the stats.
-Not measured on a live csTimer — a real export file is wanted as a test
-fixture (see §7) so the spec below is checked against a golden sample rather
-than only against my reading of it.
-
-**File = one JSON object.** Top level: `session1 … sessionN` (plain arrays)
-plus a `properties` object.
-
-```
-sessionK: [ [[penalty, timeMs, …phaseSplits], scramble, comment, dateEpochSecs], … ]
-properties: { sessionN: <int>,
-              sessionData: "<JSON string of {1:{name, opt:{scrType, phases}, rank}, …}>" }
-```
-
-| Field | Rule |
-|---|---|
-| `val[0]` penalty | `0` = OK, `2000` = +2, `-1` = DNF — verified in three independent converters in `tdconverter.js` (BlockKeeper, TwistyTimer, DCTimer), all writing penalty at index 0 |
-| `val[1]` time | **milliseconds**, raw and unpenalised → maps straight onto `Solve.timeMs` + `Solve.penalty` with no arithmetic |
-| `val[2…]` | phase splits — we have no field for them; drop and count |
-| index 1 / 2 | scramble / comment (empty string, not absent) |
-| index 3 | date in **epoch seconds** → `createdAtMs = date * 1000`; **optional** — older exports omit the element entirely (or write 0), imported as 0 = unknown and rendered as a blank timestamp |
-| `sessionData[i].opt.scrType` | csTimer's type id — *already* our id space (`333`, `444wca`, `pyrso`, …); validate against our 206-entry catalogue, fall back to the default |
-
-**Import into csTimer is a restore, and it wipes its settings.**
-`export.js:loadData()` does `if ('properties' in data) { localStorage.clear();
-… }` before `storage.importAll(data)`; `importAll` then writes
-`obj['session'+i]` for `i = 1…kernel.getProp('sessionN')`. Consequences:
-importing is a restore, and csTimer's own settings return to defaults (it
-shows a delta confirmation first, and there is nothing we could put in
-`properties` to stop it). A real export measured 2026-11-07 had **no**
-`sessionN` while listing all 15 session keys, so the count comes from the
-keys rather than the property; our export still writes it. Import *from*
-csTimer reads only, so it is the safe direction.
-
-### Rust: embedding the scrambler vs. porting it (researched 2026-10-08)
-
-**Not scheduled** — recorded so the work isn't repeated. Full findings,
-numbers and a re-runnable harness: **[RUST-PORT.md](./RUST-PORT.md)** and
-`tools/rust-embed/run.sh`.
-
-- Six JS engines (rusty_v8 direct, JavaScriptCore, deno_core/V8,
-  edon/libnode, rquickjs/QuickJS, boa) were driven through all 206 types.
-  **Every one produced byte-identical output to Node** (dump md5
-  `7750f9e8…`), so a Rust app can embed the module rather than port it.
-- The host shim is ~10 lines: fake `global`/`process`/`require` so the bundle's
-  `isInNode` test passes, plus the two csTimer lang strings. Under real libnode
-  no shim is needed.
-- **`v8` (rusty_v8) used directly is the recommended engine** — Node-class
-  speed (8.1–9.1 s sweep vs Node's 7.5–8.4 s), 8 crates, no tokio, MIT, V8
-  statically linked. `deno_core` is the same V8 with an op system and event
-  loop on top (322 crates + tokio) — only worth it if you need ops, Promises
-  or ES modules. QuickJS/boa are 24×/55× slower and would blow the 1.2 s 4×4
-  budget that motivates rule 4.
-- **Packaging size** (§5 of RUST-PORT.md): a static-V8 binary is 44.3 MB;
-  JavaScriptCore links its C API into a **0.35 MB** binary with zero crates.
-  Prefer the `jsc6` flavour — `gnome-shell` depends on `webkitgtk-6.0`
-  directly, so on a GNOME desktop it costs no extra download (and it pulls
-  gtk4, our own toolkit); the `jsc4` alternative would add a 141 MiB install
-  *and* a gtk3. Full table and trade-offs in RUST-PORT.md.
-- **Under Flatpak the JSC argument stops being conditional** (RUST-PORT.md
-  §5): `gnome-build-meta` ships WebKitGTK with `-DUSE_GTK4=ON` into
-  `elements/sdk-platform.bst`, so `libjavascriptcoregtk-6.0` is in both
-  `org.gnome.Platform` and `org.gnome.Sdk` — a runtime a GTK4 app needs
-  anyway. Zero extra bytes, no `depends`, no `finish-args`; the 6.0 flavour
-  is the *only* one the runtime has. Recorded for whenever M15 reopens
-  packaging; no work implied now.
-- Porting the dependency instead means ~18 900 lines, of which 3 992 are
-  GWT-transpiled Java, plus ~600 sites where JS int32 semantics must be matched
-  exactly to keep seed parity. Hours vs. weeks.
-- `gtk4-rs` 0.11.5 / `libadwaita` 0.9.2 under gtk-rs are actively maintained —
-  a Rust rewrite would improve on `node-gtk`'s single-maintainer risk, and the
-  `src/scramble/` boundary (318 lines) means the engine swap touches only that
-  directory.
-
----
-
-## 6. Milestones
-
-Each milestone ends with a runnable app.
-
-Blocks are in **execution order, not numeric order**. Milestone numbers are
-stable identifiers from here on — they are about to appear in tag messages
-and changelog entries, so renumbering (done twice already) is no longer free.
-The queue is **M17 (Flathub)**; M19 (Vala) is on hold by user call
-2026-12-24, and stackmat landed post-M18 as an external-timer feature on
-2026-12-19. M13 landed on 2026-10-22
-as `v0.1.0`, M14 on 2026-10-23, M7 on 2026-10-28, **M15 on 2026-10-31**,
-**M8, M9 and M10 on 2026-11-06**, **M11 on 2026-11-08**, **M16 on
-2026-11-16** and **M18 on 2026-11-14** (tagged `v0.4.0`), and the landed
-M0–M6 log closes the section. A number never moves: only the queue does.
-
-| # | Deliverable | Done when |
-|---|---|---|
-| **M0** | Scaffold via `npx node-gtk create`; `core/timer.ts` state machine; hold-space timing with µs precision and key-repeat handling | App times accurately; Vitest green on the state machine |
-| **M1** | Scramble worker (`worker_threads`) + prefetch queue + scramble panel + scramble-type selector | 206 types, zero UI freezes |
-| **M2** | Record solves → `Gtk.ColumnView` → atomic JSON in XDG data dir, restart-safe; undo/delete | A usable timer |
-| **M3** | Sessions: create/rename/switch/delete, per-session lists and stats, header dropdown | Multi-session works |
-| **M4** | Statistics ported from csTimer rules (ao5/ao12/mo3 trimming, DNF-as-∞, PB target), penalties `+2`/`DNF`, WCA inspection with beeps, per-session scramble type | Feature-complete core |
-| **M5** | Preferences dialog, full shortcut set, scramble image (Rsvg), dark-mode theming, empty states/toasts, polish | Something to use daily |
-| **M6** | Adaptive layout: `Adw.Breakpoint`-driven drawer sidebar on narrow windows (retiring the "drawer is M5 polish" note), a header that adapts instead of truncating, sidebar width bounds that grow with large windows instead of pinning at 320, timer/scramble that use the space they get | The layout looks deliberate at every window size |
-| **M7** | Size preferences: timer readout / scramble text / scramble diagram scales, applied by `layoutFor()` rather than beside it; the duplicated diagram caps unified | A size slider changes the live UI and the 360×294 floor still holds |
-| **M8** | Scramble type options: length/count, neutral orientation, pre-scramble, fast alias; case filter documented as blocked upstream | Pick `3x3 mbld`, set 3, get exactly three numbered scrambles — and the control resets on type change — **landed 2026-11-06: neutral dropped by measurement, case filter stays blocked** |
-| **M9** | i18n: `core/i18n.ts` (`t()` + `Intl.PluralRules`), typed catalogs in `src/locales/`, `language` preference, sweep of every existing UI string | Switch to 中文, restart, and the UI reads Chinese — **landed 2026-11-06** |
-| **M10** | csTimer JSON import/export: pure `core/csTimerFormat.ts` codec, `Gtk.FileDialog` open/save, `app.importData`/`app.exportData` with `<Ctrl+O>` / `<Ctrl+Shift+S>` | A csTimer file imports into new sessions and exports back out — **landed 2026-11-06** |
-| **M11** | Records & statistics: PB history, σ/best/worst/range, ao50/ao100/ao1000, per-day activity, `Adw.ViewStack` tabs in the Statistics dialog, incremental sorted window | The Statistics dialog answers "when did I set that, and for how long?" — **landed 2026-11-08** |
-| **M12** | Charts: distribution histogram + time trend, math in `core/`, `Gtk.DrawingArea` in `ui/` | Both charts render and track the session — **landed 2026-11-10** |
-| **M13** | Release readiness: version from `package.json`, CHANGELOG, `Adw.AboutDialog` with the right licence and credits, AI-assistance disclosure, user-first README, icon, public name | `git tag v0.x.y` on a repo a stranger can clone and run |
-| **M14** | Touch input: `Gtk.GestureClick` on the main content view (same `keyDown`/`keyUp` calls as Space), inspection's missing cancel button, and a re-measure of the 360×360 overlap | A solve starts with a finger, and the floor layout is confirmed clear — or fixed |
-| **M15** | Phone runtime evaluation: arm64 Node, node-gtk native binding, audio, input — a verdict, not a port | A written result: a scoped packaging milestone, or "not viable" — **landed 2026-10-31: viable; M17 attached** |
-| **M16** | AUR package: `puzzle-timer-git` PKGBUILD tracking `main`, system JavaScriptCore, Meson install of binary, entry, icons and catalogs | `makepkg -si` installs it and `/usr/bin/puzzle-timer` launches from outside the source tree — **landed 2026-11-16; published to the AUR 2026-11-18** |
-| **M17** | Flatpak: `org.gnome.Platform//51` (system GTK, libadwaita and JSC), Meson build, local user install first; Flathub later with AppStream metainfo and vendored crates | `flatpak run io.github.xlucn.PuzzleTimer` launches with the app icon, 中文 and a recorded solve that survives a restart — **local build and CI landed 2026-11-20; the Flathub half and the user checkpoint are open** |
-| **M18** | Rust port of the v0.3.0 app, same UI, features, data paths and catalogs | `v0.4.0` tagged with the parity audit closed — **landed 2026-11-14; closed 2026-11-18** |
-| **M19** | Vala port to full feature and UI parity, built on a branch against the same data directory **for comparison only** | The parity gate in the M19 block passes and the comparison is recorded; `main` stays Rust — **on hold since 2026-12-24; full-parity comparison plan since 2026-12-05** |
-
-**Post-MVP backlog:** packaging beyond M16/M17 (deb). Stackmat-compatible
-external timers landed post-M18 on 2026-12-19.
-
-### M13 — landed 2026-10-22 (release readiness)
-
-Both halves landed and `v0.1.0` is tagged and pushed. The sub-blocks below keep
-the decisions and the evidence that produced them, and the release checklist at
-the end of the block is green — it is the recipe for the next cut.
-
-**A — versioning, tagging and disclosure**
-
-**Tagging is part of this milestone** (user call, 2026-10-16). The scheme:
-
-- **`0.0.x` = internal stages; `0.1.0` = the first public release**, which is
-  what this milestone delivers. The PKGBUILD draft's `pkgver=0.1.0` already
-  points at it.
-- **Backfill `v0.0.1 … v0.0.7`** onto the seven landings that already
-  happened. Their commits are unambiguous — M4/M5/M6 each end in an
-  `M# stage N: PLAN … evidence` commit, M1–M3 in a `docs: hand off M#`
-  commit:
-
-  | tag | commit | milestone |
-  |---|---|---|
-  | `v0.0.1` | `234c32e` | M0 · 2026-09-30 — scaffold, hold-space timer, X11 harness |
-  | `v0.0.2` | `bdf41f4` | M1 · 2026-10-01 — scramble worker, prefetch feed, panel |
-  | `v0.0.3` | `5e5ed19` | M2 · 2026-10-01 — ColumnView list, atomic store, undo |
-  | `v0.0.4` | `5ea184f` | M3 · 2026-10-01 — session library, per-session lists |
-  | `v0.0.5` | `5768101` | M4 · 2026-10-02 — statistics, penalties, WCA inspection |
-  | `v0.0.6` | `7aca698` | M5 · 2026-10-02 — preferences, theming, SVG diagram |
-  | `v0.0.7` | `916b5e4` | M6 · 2026-10-02 — adaptive layout, drawer, phone form |
-
-  Annotated, with the message drawn from §6. **Caveat: those seven commits
-  still carry `"version": "0.1.0"` in their `package.json`** — the field only
-  becomes meaningful from the bump below, and fixing it would mean rewriting
-  history.
-- **`package.json` `0.1.0` → `0.0.7`**, matching the last backfilled tag. The
-  current value is `npx node-gtk create` boilerplate: it arrived with the
-  scaffold and no commit touching `package.json` has ever changed it, so
-  nothing has consumed it and no history is lost. `0.0.8` is the next stage.
-- **`CHANGELOG.md`**, Keep a Changelog: `[Unreleased]` on top, then `0.0.7`
-  … `0.0.1` descending, seeded from §6's descriptions. Entries land under
-  `[Unreleased]` *as work happens* — writing it all at tag time from `git
-  log` produces a changelog, not a good one.
-- **Stages are cut when the user calls it**, not automatically at a milestone
-  landing: `npm version 0.0.N --no-git-tag-version` → edit the changelog →
-  commit → `git tag -a v0.0.N -m …` → `git push --follow-tags`.
-- **Milestone numbers never enter a version.** They have been renumbered
-  twice already; versions are a monotonic counter, so a renumber can never
-  demand a version rewrite.
-
-**Landed 2026-10-16:** the seven backfilled tags (`v0.0.1` … `v0.0.7`);
-`package.json` at `0.0.7` with `name: puzzle-timer`, a real `description`
-and `homepage`/`bugs`/`repository`; `CHANGELOG.md`, seeded from §6 and
-opened with `[Unreleased]`; and the About dialog's `website`, `issueUrl`,
-`releaseNotes` + `releaseNotesVersion` and `addAcknowledgementSection()`.
-
-`meta.ts` grew a **second** file dependency — `../../CHANGELOG.md` — because
-the About dialog parses its own release notes from the changelog rather than
-carrying a copy that would drift. The packaged layout must ship that file
-(M16's PKGBUILD copies it), and AGENTS' load-bearing-paths rule went from
-four to five.
-
-**Already done earlier — verified 2026-10-16. This block used to describe all
-of it as future work:**
-
-- *one version, one place*: `src/platform/meta.ts` reads `package.json`, and
-  `main.ts` passes `version: APP_VERSION`. The import-attribute alternative
-  stays ruled out — `resolveJsonModule` is off and `rootDir: "src"` rejects a
-  file outside `src/`.
-- licence enum corrected to `Gtk.License.GPL_3_0` (*or later*), matching
-  `package.json`;
-- `Adw.AboutWindow` → `Adw.AboutDialog`, which is also what Statistics,
-  Preferences and the type picker already use;
-- the AI/LLM disclosure present in **both** places: the README and the About
-  `comments` (the README section has since grown into the full disclosure,
-  and About keeps the one-line version of it).
-
-**Half A complete (2026-10-17).** The user confirmed the What's New page
-renders — version, links, this stage's notes and the "Built with"
-acknowledgement all accepted by node-gtk at runtime — and decided **not to
-publish the developer email**. The About dialog drops its `developers` list
-entirely: `developerName` already credits the author, and the only thing the
-list would add is a contact address. The draft PKGBUILD's `Maintainer` line
-is name-only for the same reason.
-**B — gated on two open decisions**
-
-- **Public name**, cheapest to most irreversible:
-  - **Adopted 2026-10-07: `Puzzle Timer`.** The repo is
-    `github.com/xlucn/puzzle-timer` (SSH: `git@github.com:xlucn/puzzle-timer.git`),
-    which takes the shortlist's preferred option and closes the "final call"
-    §7 was carrying — the runner-up, `Inspection`, is dropped. The *Chinese*
-    name is still open (see below). The shortlist and its evidence stay,
-    because that is what the decision rests on: judge names against the GNOME
-    HIG app-naming rules
-    (<https://developer.gnome.org/hig/guidelines/app-naming.html>):
-    one or two simple nouns, under 15 characters, easy to pronounce, easy to
-    draw as an icon — and avoid puns and inside jokes, made-up words,
-    acronyms, decorative punctuation, and other projects' names.
-    - **`Puzzle Timer`** — 12 chars, two simple nouns (the *Text Editor*
-      pattern), passes every rule, and **nothing on Flathub has the name**.
-      It also fits the cubing community's own `…Timer` convention (csTimer,
-      Twisty Timer, CubeTimer, qubetimer, opentimer), and it is *more*
-      on-domain than *Cube Timer*, because the catalogue is 206 puzzle
-      types — pyraminx, megaminx, skewb, clock, square-1 — not just cubes.
-      One caveat to design around: "puzzle" reads as jigsaw to outsiders,
-      so the icon must be a cube and the AppStream summary must say
-      speedcubing.
-    - **`Inspection`** — 10 chars, the official WCA term for the 15 s,
-      free on Flathub, and the *Celluloid* school of name. Held back
-      because it is a **common word in development tooling**: GHex
-      ("Inspect and edit binary files"), Sonar ("Inspect and debug
-      webhooks"), Color Profile Viewer, DevTools inspectors — easy to
-      confuse with unrelated apps. Good name, weaker identity.
-    - Discarded while searching: **`Cube Timer`** (two Flathub apps
-      already — `io.github.vallabhvidy.CubeTimer`, GTK4/libadwaita,
-      "inspired by cstimer.net", and `xyz.aguno.CubeTimer`);
-      **`Scramble`** (`io.github.tobagin.scramble`, a verified Flathub app
-      on our own stack — Vala/GTK4/libadwaita, GPL-3.0-or-later);
-      **`Scrambled`** (free, but a participle rather than a simple noun,
-      and it reads as eggs); **`Twenty`**, **`Trim`**, **`Stickerless`**
-      (puns or insider vocabulary); **`gtkimer`**, **`Kubo`** (made-up
-      words).
-  - **The Chinese name is chosen freely, never translated** (user call,
-    2026-10-05). Literal translation is what makes bilingual names fail:
-    Inspection → 检查 (bureaucratic), Scrambled → 打乱的 (an accident),
-    Trim → 修剪 (pruning), Stickerless → 无贴纸. Ship a *pair* the way
-    WeChat/微信 does — the Latin brand plus a Chinese name picked as a
-    Chinese name — rendered through `t('app.name')`, `.desktop`
-    `Name[zh_CN]=`, and AppStream `xml:lang`. Candidates offered: 屏息
-    (hold your breath) and 谜面 (the surface of a riddle) for the
-    shortlisted English names, plus 蓄势, 玄机, 错落, 未解, 分秒, 还原.
-    **Deferred (user call, 2026-10-18): no Chinese name for now.** M13
-    therefore ships `Puzzle Timer` alone, with no `Name[zh_CN]=` — and
-    nothing else waits on it, because M9 owns `t('app.name')` and can add a
-    name later without a migration.
-  - **`APP_NAME` — landed 2026-10-17**: `'csTimer GTK'` → `'Puzzle Timer'`
-    (display only: window title, menus, sidebar, About). The rename carried
-    `tools/` with it, because `xtest.py` and `timer_walk.py` match the
-    window **by title**. Under M9 it becomes `t('app.name')` either way.
-  - `package.json.name` — free, and should become `puzzle-timer` to match the
-    repo. The file also still lacks a `repository` field and still carries the
-    scaffold's placeholder `description`, both of which the repo now makes
-    easy to fill in.
-  - **App id — settled 2026-10-19, corrected 2026-11-16.**
-    `'com.oliver.cstimergtk'` → `'io.github.xlucn.PuzzleTimer'`, the
-    `io.github.<owner>.<App>` convention for a project with no domain of its
-    own, which the Flathub app ids cited above already follow. It is the
-    GApplication id, and it is **not** the About `applicationIcon` or the icon
-    name — both are `puzzle-timer`. **The original note called it the
-    `WM_CLASS` and kept the `.desktop` filename as `puzzle-timer.desktop`;
-    both were wrong**, and the first install showed it: the window exports
-    `_GTK_APPLICATION_ID=io.github.xlucn.PuzzleTimer` (measured with `xprop`
-    on the installed binary) and the Wayland app id is the same, while
-    `WM_CLASS` is the binary name `puzzle-timer`. A shell pairs a window with
-    the `.desktop` file **of the application id**, so the entry is now
-    `io.github.xlucn.PuzzleTimer.desktop`; `StartupWMClass=puzzle-timer`
-    covers X11 taskbars that match by class instead. `Icon=` still says
-    `puzzle-timer`, which is what the theme lookup uses either way.
-  - **XDG data dir — renamed once, before publishing.** `APP_DIR` is
-    `'puzzle-timer'` and the sessions live in `~/.local/share/puzzle-timer`.
-    There is no migration code because nothing has ever been installed from
-    this project; the old directory was moved by hand
-    (`mv ~/.local/share/cstimer-gtk ~/.local/share/puzzle-timer`). The rule
-    holds from here: renaming again would silently repoint at an empty
-    directory, so it would need a one-time migration that renames the old
-    directory when the new one is absent.
-- **Icon.** *(Designed by the author, hand-drawn in Inkscape against the HIG
-  template; landed 2026-10-22. Supersedes the generated PLL Ga cube and its
-  brief; no generator is kept.)*
-  - **In the repo:** `data/icons/hicolor/scalable/apps/io.github.xlucn.PuzzleTimer.svg`
-    and `.../symbolic/apps/io.github.xlucn.PuzzleTimer-symbolic.svg`, both
-    generated by App Icon Preview from the hand-drawn source
-    `data/io.github.xlucn.PuzzleTimer-project.svg` (Inkscape, 192 × 152 HIG
-    template; not installed, because `data/meson.build` installs all of
-    `data/icons/`). Export to `data/icons` and never hand-edit the exports.
-    The scalable file is a
-    128 × 128 canvas with the artwork in a 104 × 104 box at `+12 +12` — the
-    HIG margins, measured off a trimmed render. The baseline-alignment item
-    that stayed open under the old icon is therefore closed by construction,
-    not by eye.
-  - **What it draws:** a 3 × 3 grid of rounded tiles in the Adwaita palette,
-    with a stopwatch over the bottom-right. The previous brief ruled out a
-    timer element to protect the silhouette; the author's own drawing
-    overrides that, and the symbolic variant carries the shape at 16 px
-    rather than depending on the full-colour file. **Refreshed 2026-12-11**
-    with a larger clock face and a thicker ring, then **again on 2026-12-14**
-    with the clock made circular and moved slightly up, same tile artwork.
-    Each time the hicolor rasters (16–256 px), the header icon list and the
-    Windows `packaging/windows/puzzle-timer.ico` were regenerated from the
-    export.
-  - **Icon name is the app id (since 2026-11-19)**: `Icon=`, both SVGs, the
-    About dialog's `application_icon` and the window all carry
-    `io.github.xlucn.PuzzleTimer`. The shorter `puzzle-timer` name survived
-    until Flatpak forced the GNOME convention: the exporter only copies an
-    icon out of `/app/share/icons` when the file is named after the
-    application id, and warned `Icon referenced in desktop file but not
-    exported` for the short one, which is a generic icon in the sandbox
-    launcher.
-  - **The theme search path is the parent of `hicolor`, not `hicolor`
-    itself** — `addSearchPath` holds *theme directories*, and pointing it at
-    `hicolor` finds nothing (measured). `tools/icon_probe.mjs` checks both
-    icons headlessly: `ALL PASS`.
-  - **The generator is gone.** `tools/icon/ga-icon.mjs` rotated stickers in
-    3D from solved so the picture could not disagree with the algebra; with
-    the artwork drawn by hand it had no source to be, and nothing in `src/`
-    imported it. The `tools/icon/` directory went with it.
-  - **Plumbing — landed 2026-10-17:** the SVGs under `data/icons/hicolor`,
-    `Gtk.IconTheme.addSearchPath()` into the repo (a source checkout has no
-    install prefix to drop hicolor icons into), `data/puzzle-timer.desktop`
-    with `Icon=puzzle-timer` (the entry and the icon were renamed to the
-    application id on 2026-11-16 and 2026-11-19 respectively — see the
-    app-id note above), and the About dialog's `applicationIcon`
-    pointing at that name rather than `APP_ID`. AppStream `metainfo.xml`
-    belongs to packaging, which stays out of scope.
-
-**Release checklist**
-
-1. `npm run typecheck`, `npm test`, and the three probes
-   (`scramble_probe`, `prefs_probe`, `breakpoint_probe`) all green.
-2. README screenshots, taken by the user — AGENTS.md: the agent does not
-   take screenshots; the nested-display recipe is in `tools/README.md`.
-3. Version bumped, CHANGELOG section written, `git tag vX.Y.Z`.
-4. `LICENSE`, README and About all read **GPL-3.0-or-later**.
-5. Grep the tree for absolute paths, hostnames and anything else that is
-   yours rather than the project's.
-6. Confirm `.gitignore` keeps `node_modules/` (and the generated
-   `node_modules/.node-gtk-types/`) out of the tag.
-
-**Checkpoint for the user:** clone into a clean directory, read the README
-as someone who has never seen the app, then run it and open About — name,
-version, licence and credits should all be right, and the disclosure should
-read the way you want it to.
-
-
-
-### M14 — landed 2026-10-23 (touch input, and the narrow-window leftovers)
-
-Both halves landed. Touch mirrors the keyboard exactly (decision 15): one
-state machine, one deletion path, one undo. The 360×360 question had a real
-answer — the picture *did* sit on the digits below 640 px wide — and the fix
-is a tier rule, not a nudge. Evidence below; `tools/xtest.py` gained
-`down`/`up`/`drag` for holds and drags. Two gestures were tried and then
-dropped — a left-swipe delete and a long-press selection mode, both for
-having no visible affordance (A — touch).
-
-Desktop-verifiable with the harness that already exists — no touch device
-needed (testing note below). The governing decision is 15: touch mirrors the
-keyboard rather than becoming a second input model.
-
-**A — touch**
-
-- **The main content view.** `Gtk.GestureClick` on the box under the header
-  and selector bar — the scramble panel and timer together, not the readout
-  alone: press → `timer.keyDown(START_KEY, nowMs())`, release →
-  `timer.keyUp(START_KEY, nowMs())` — the exact string `keyId()` produces
-  for Space, so `core/timer.ts` is untouched. The decorative diagram is
-  `canTarget: false`, so a press over it reaches the content below instead
-  of stopping at the picture. Mirror the keyboard path's two guards: a
-  focused text entry owns the press (the check `key-pressed` already makes),
-  and a press while `state === 'running'` stops the solve ahead of everything
-  else (the `wasRunning` branch).
-- **Mouse gets it too.** `GestureClick` reports pointer and touch alike, so
-  click-and-hold anywhere in the main content starts a solve where only
-  Space used to. Decision 15 says that is wanted — the changelog says so
-  rather than letting it arrive as a surprise.
-- **Inspection has no way out without a keyboard.** Escape is the only
-  cancel for the 15 s countdown and there is no button. Add a button that
-  exists *only* while inspecting and calls `timer.keyDown('escape',
-  nowMs())`. It sits at the right end of the header at every width — the
-  bottom bar belongs to the scramble controls, and Cancel must stay
-  reachable when the timer has cleared everything else. An overlay is still
-  wrong: it would cover the readout.
-- **The timer takes the view.** While inspecting or solving, the scramble
-  panel, its diagram, the hint/averages and the bottom bar hide; the header
-  stays, carrying Cancel. The hold between an inspection and its solve stays
-  in the clear view, so the scramble does not flash back for the length of
-  that press.
-- **The solve list** (`timesList.ts`):
-  - **Touch multi-select: tried, dropped (2026-10-23).** A long-press →
-    tap-toggle mode came first; a Select button → tap-toggle mode replaced
-    it. Both worked, but each cost a view-level gesture, a `pick`/`rowOf`
-    row map and a press-time selection snapshot for a case a phone rarely
-    needs. The list now keeps GTK's Ctrl/Shift-click highlight and no touch
-    gesture of its own; single-row deletion keeps its footer touch path.
-  - **Left swipe → delete: tried, dropped (2026-10-23).** The gesture worked
-    (it claimed the sequence once clearly horizontal, then needed ≥64 px at
-    ≥300 px/s), but a solve row showed nothing to suggest a swipe existed —
-    deletion looked like it had quietly disappeared rather than moved. It
-    stays on the footer's Delete button, with the existing `remove()` →
-    undo toast → `restore()` path. The probe that compared the swipe with
-    the scroller's pan went with it.
-- **Probe the risk before writing UI.** Gesture competition: a `ColumnView`
-  already owns click/selection gestures, and GTK gesture groups make a
-  losing gesture *fail* rather than let both fire. A `tools/*_probe` first.
-- **Testing note:** XTEST already supplies this — button-down, sleep,
-  button-up is a long-press; button-down plus motion is a drag. No touch
-  device, no portal, no screenshots. AGENTS.md's keybindings rule is about
-  *driving* the app and keeps standing; it never said what input the app may
-  accept.
-- **Audit: every action needs a touch path.** Almost all have one already
-  (footer Edit/Delete, every menu, the header toggles). The gaps:
-  `Ctrl+1/2/3` grading has no button — it stays reachable through Edit →
-  the penalty group (radios until 2026-10-10, now an `Adw.ToggleGroup` in an
-  `Adw.ActionRow`), which is enough — and Escape's jobs: closing dialogs
-  and the drawer both have visible equivalents already, inspection did not;
-  it has the header's cancel button now.
-
-**Probe results (2026-10-23, for the dropped gesture design).**
-
-- **Gesture competition — both fire.** A view-level `Gtk.GestureClick` and
-  `Gtk.GestureLongPress` on a `Gtk.ColumnView` run alongside the view's own
-  selection gesture; the selection is not denied, so no gesture group or
-  claim dance is needed for press/release.
-- **Row lookup by identity works.** `view.pick()` returns the label, the
-  `GtkColumnViewCellWidget`, or the row widget depending on where the point
-  falls, and node-gtk hands back the *same JS wrapper* for the same GObject.
-  `rowOf` therefore maps all three (label, cell, row) to a position; an
-  identity map is enough and `pick` never needs a coordinate→row formula.
-- **GTK's click wins the ordering.** The selection change from the view's own
-  gesture lands *before* our `released` handler, so a tap toggle is rebuilt
-  from a selection snapshot taken at press — otherwise the tap would first
-  collapse the multi-selection and then toggle nothing.
-- **Swipe vs. scroll (measured, then dropped).** The swipe claimed the
-  sequence once the drag was clearly horizontal (`maxDx > 24 && maxDx >
-  maxDy * 2`); a delete then needed ≥64 px of travel, `|vx| ≥ 300` and
-  `|vx| ≥ 2|vy|`, leftward only. Mouse drags do not scroll, so the mouse
-  run could not reproduce the touch race — it proved the claim ordering and
-  the thresholds, not the end-to-end gesture. No row advertised any of it,
-  which is why the feature went.
-- **node-gtk shape to remember:** GTK's long-press delay is its 500 ms
-  default.
-
-**B — the narrow window's diagram**
-
-- **360×360 overlap — re-measure before fixing anything (2026-10-06).** The
-  old explanation died with the nudge: `timerMargins`, `NUDGE_SLACK` and
-  `phoneFormFor` were deleted on 2026-10-05, so the timer is now **centred at
-  all times** and nothing steps aside for the picture. What the source still
-  says: at the floor `scrambleMaxHeight` is **100** (h ≤ `shortMax` 620) while
-  `diagramMaxHeight` stays **150** (`roomy` is false, so it never steps down),
-  and the picture is a `Gtk.Overlay` child anchored bottom-right with 16 px
-  margins — overlay children are not counted in the parent's size request, so
-  where it lands relative to the timer is decided by GTK's allocation, not by
-  anything readable off the source. §7's "still overlaps the timer" was
-  measured **while the nudge existed**, and lifting the timer was what put it
-  in the picture's way — so dropping the nudge may already have fixed it.
-  `[layout] diagram WxH` logs size, not position, so this needs one real look
-  at the floor before any work is scheduled: it may be a non-issue. **If** it
-  still collides, the fix belongs in the tier (the smallest tier sheds or
-  shrinks the diagram) and, per decision 14, must arrive **through
-  `layoutFor()`**, never as a constant in `src/ui/` — and it has to compose
-  with M7's `diagramScale`, so do it *after* M7.
-  **Measured 2026-10-23 — it still collided, and the tier now sheds it.**
-  `[layout] diagram` was extended to print position, not just size, and the
-  grid walk (3x3 picture, drawn ~200×150) gave: overlap at **360×294, 360×360,
-  540×360 and 600×360** (at 600 the timer's right edge reaches 389 against
-  the picture's left edge at 383), clear at **640×294** (~15 px) and
-  **650×360** (~20 px). Tall windows never collided — 360×640 clears
-  vertically (picture bottom 578, timer bottom 379), and 800×540, 900×540 and
-  1600×500 clear. So the rule is the conjunction, not height alone:
-  **`h ≤ shortMax` *and* `w < 640` → `diagramMaxWidth`/`Height` = 0**, with
-  `diagramShedMax: 640` beside `shortMax` in `BREAKPOINTS`. A non-positive cap
-  makes `svgPaintable()` return null, so the `Gtk.Picture` is hidden rather
-  than drawing the 1×1 speck the old `Math.max(1, …)` would have produced;
-  the picture is an overlay child, so hiding it costs the layout nothing.
-  Compose-with-M7 is trivial and deliberate: `diagramScale` multiplies the
-  caps, and `0 × scale = 0`. Unit cases: the four overlapping sizes → 0×0,
-  650×360 → 440×150, 800×540 and 1600×500 unchanged. Verified in the app at
-  360×294, 360×360, 540×360 and 600×360 (`diagram none`), and at 640×294,
-  650×360, 360×640, 800×540 and 1600×500 (`clear`, logged with position).
-  **Decision 16 replaced the 640 px shed threshold**: the picture sheds when
-  `h ≤ shortMax` and `w ≤ selectorRowMax` (540), so 600×360 keeps it now — with
-  a 120×108 box (`0.2 × 600` by `0.3 × 360`) against the ~200×150 picture that
-  collided there. Not re-measured visually; the two threshold cases
-  (600×360 keeps, 540×360 sheds) are unit-tested.
-- **Re-check the startup-only `AdwToastOverlay exceeds …` warning.** Its
-  stated cause (a first frame measuring the selectors before any tier ran)
-  went away with `headerSlack` on 2026-10-04 — so either it is gone and the
-  note closes, or it is something else and now has a name.
-  *(Closed 2026-10-15: it has a name — the content-min-vs-floor family in
-  §7 — and the floor run boots clean: zero warnings from start through
-  four resizes.)*
-- **Dialog audit at the floor, both orientations:** Statistics, the type
-  picker, the keyboard reference, rename/delete, and the edit dialog at
-  **360×640** (portrait phone) and **640×294** (landscape phone — tier B
-  drawer, timer `s`, `scrambleMaxHeight` 100).
-  *(Done 2026-10-23: all five opened/closed at both sizes with zero
-  allocation or minimum-size warnings. One transient remains outside that
-  audit: dragging the window across the type picker's 540 breakpoint in a
-  single resize with the dialog **already open** logs five negative
-  `GtkRevealer`/`GtkBox` allocations in one frame — GTK's
-  `NavigationSplitView` collapsing while the dialog is re-clamped, which
-  opening the dialog at either floor size does not produce. No app code owns
-  that frame; recorded rather than papered over.)*
-
-**Checkpoint for the user:** click-and-hold anywhere in the main content and
-release to start, with no keyboard anywhere near it; cancel an inspection
-with the Cancel button at the header's end at any window width; while the
-inspection runs and the solve is timed, the scramble, hints, averages and
-bottom bar should be gone, leaving the digits and header; and resize to the
-360×294 floor — the diagram should be gone and the digits clear.
-
-### M15 — landed 2026-10-31 (phone runtime — an evaluation, not a port)
-
-A decision gate. Nothing here may change the architecture on its own.
-
-- **The four questions.** Is there an arm64 Node ≥ 20.6 that runs `tsx` +
-  `node-gtk`; does node-gtk's native binding build against the phone's GTK 4
-  / libadwaita typelibs (it ships prebuilds for desktop Node majors only);
-  does audio find a path (`pw-play` → `paplay` → `gst` → `aplay`, all
-  desktop assumptions in `platform/audio.ts`); and how much of `tools/`
-  survives when the target is Wayland with no Xephyr and no XTEST.
-- **Not in scope here:** packaging itself, AppStream metainfo, a Flatpak
-  manifest. Those become a milestone only if this reports yes.
-- **Deliverable:** a written verdict in §6 with a *scoped* packaging
-  milestone attached, or a documented "not viable" that lets the packaging
-  line in §1 stay closed.
-
-#### Verdict — 2026-10-31: viable on aarch64/Wayland
-
-Tested on a **Nura edge** phone (postmarketOS/Alpine, musl, aarch64, kernel
-7.1.3-msm8953) under **Phosh/Phoc**, from the committed tree at
-**`7d9a1a4`** — `v0.2.0` plus the post-tag M7/continuous-size and touch
-commits; the phone's checked source hashes match that tree, not the tag
-itself. Runtime: Node **24.18.1** (ABI 137),
-npm 12.0.2, GTK **4.24.1**, libadwaita **1.10.0**, gobject-introspection 1.86,
-gcc 15.2, Python 3.14, make 4.4.1. The node-gtk binding loads against the
-phone's typelibs and the app runs; gcc/make/Python are present for a source
-build.
-
-- **arm64 Node + `tsx` + `node-gtk`** — yes. The app boots, renders at
-  360×673 in the drawer layout, and runs its scramble worker.
-- **Native binding / typelibs** — yes. The ABI-137 binding present on the
-  phone loads against its typelibs, and `prefs_probe` and `icon_probe` report
-  `ALL PASS`; a clean source build on musl is M17's first open question.
-- **Audio** — yes. `pw-play` and `gst-launch-1.0` are absent; the fallback
-  reaches `paplay`, which plays the generated 8 s/12 s cue WAV with exit 0.
-- **Tools** — `scramble_probe` **206/206** types (slowest megaminx 11.8 s,
-  off the main thread), `npm test` **246/246**, `npm run typecheck` clean.
-  `breakpoint_probe` runs but the compositor clamps every window to 360×673,
-  so its width bands are desktop-only; the touch checks are manual.
-- **Touch** — the user's visual pass on the phone: start/stop, inspection
-  countdown + Cancel, hold-to-start, distraction-free, the left-edge drawer
-  swipe, scramble scroll, session menu/type picker, a 4x4 scramble, the
-  on-screen keyboard, rotation and Preferences all work. The app log has no
-  errors.
-- **One recorded warning** — an earlier run with the OSK open logged
-  `AdwToastOverlay ... requested 532 px, 462 px available`; a toast could not
-  be triggered with the OSK open and no clipping was observed. Treat it as a
-  measurement warning to watch, not a blocker.
-
-**Packaging verdict:** viable. The slice M15 attached to M17 was an
-postmarketOS/Alpine `apk` for aarch64; on 2026-11-18 the user replaced it with
-a Flatpak, so that is what M17 now is. Deb and AppStream publishing stay
-closed; M16's AUR slice is separate and x86_64. M17's block is at the end
-of §6.
-
-**Checkpoint for the user:** the verdict — delivered 2026-10-31; the touch
-pass above is the confirmation.
-
-### M7 — landed 2026-10-28 (size preferences)
-
-Small and self-contained — deliberately the first thing scheduled (user call,
-2026-10-05). Decisions: three scales, applied by the tier (decision 14).
-
-- **Fields** — three multipliers on `Preferences`, default `1`, each clamped
-  in `normalizePreferences` with a test alongside it: `timerScale` (the
-  readout, base 72/96/128 px per tier), `scrambleScale` (the scramble text,
-  base 18 px), `diagramScale` (the picture, tier caps 440×150 → 560×190).
-  Range 0.75–1.5 (the diagram 0.5–1.5), step 0.05, shown as `Adw.SpinRow`s in
-  a new **Sizes** group on the Appearance page — the same row pattern as
-  Hold time.
-- **Plumbing** — the scales are `layoutFor()`'s fourth argument and are
-  applied to the **finished** tier, after every band, ratio and placement has
-  been decided: `timerPx` = base × scale, `scramblePx` = 18 × scale,
-  `scrambleChars` = base ÷ scale (a bigger font fits fewer characters in the
-  same width), `scrambleMaxHeight` × scale, `diagramMax*` × scale. The bases
-  (72/96/128 and 18) moved into `layout.ts` (`TIMER_PX`, `SCRAMBLE_PX`), so
-  the UI is handed every px it shows and holds none of its own.
-- **CSS** — no style class can carry a user multiplier, so `.size-s/m/l` is
-  gone: `src/ui/fontSize.ts` owns one inline sheet per dynamic selector and
-  removes the previous one *after* the new one is installed. A measuring
-  probe (96 → 144 → 12 → 96 px) lands exactly on every size; GTK recomputes
-  style on the next frame, so a preference change is one frame behind, never
-  wrong, and no frame is painted at a size nobody asked for.
-- **Caps unified** — `scramblePanel.ts` keeps no size of its own: its caps
-  start at `UNSET` (-1) and the first layout pass fills them from the layout,
-  which removed the duplicated `IMAGE_MAX_*` and `TEXT_MAX_*` as well.
-- **What still holds** — at default scale the floor reports `360x294` with
-  the readout at 72 px and no app warnings. A user scale is honest about the
-  room it needs instead: at 1.5 the content's minimum at the floor asks for
-  324 px, and libadwaita warns when a window is forced below it — the
-  documented rule that a content minimum can only *add* to the window's
-  request. The drawer at ≤800 and the selector row at ≤540 are untouched:
-  the scales never reach a band.
-- **Follow-up (decision 16, 2026-10-29)** — the 72/96/128 ladder and
-  `TIMER_PX` are gone. The readout comes from `READOUT` (96 px at 900 wide,
-  `×0.55` growth, capped by the window's height, floor 72), the scramble text
-  is a share of that readout (18/96, so 18 px at 900 and ~40 px on a 4K
-  window), floored at 18 px so a narrow window keeps the size it had before
-  the curve, and the scramble slot
-  and the diagram box from the `SCRAMBLE_SLOT` / `DIAGRAM` shares of the
-  window. The three scales ride on top unchanged (`timerPx` = curve × scale,
-  `scrambleChars` = base ÷ scale, …), and the checks above still hold: the
-  floor reports `360x294` with the readout at 72 px, no app warnings, and no
-  band moves with a scale. The diagram's cap is now a size request on its box
-  rather than a rewritten SVG viewport, so a resize re-parses no picture.
-
-**Checkpoint for the user:** at default scale, the floor still reports
-`360x294` with no app warnings; then push each scale to an end and confirm at
-900×540 that the digits read the size asked for and the diagram still clears
-the timer.
-
-### M8 — landed 2026-11-06 (scramble type options)
-
-Added 2026-10-10 — csTimer's per-type scramble options. **Independent of every
-other milestone**: it needs nothing from them and none of them needs it, so it
-can be picked up whenever.
-
-**What csTimer offers** (read out of `src/js/scramble/scramble.js`): the
-options popover beside the type selector holds the **scramble length**
-(`scrLen`, enabled by `scrdata[..][2] > 0` — the same test as our
-`defaultLength > 0`) and the **case filter** (`scrFlt`, checkboxes over
-`getExtra(type, 0)`); the same file registers `scrNeut` (neutral orientation
-`n/1/2/6`), `preScr` (training rotations) and `scrFast` (aliases `444wca` →
-`444m`). There is **no `scrLen` property** in that registration list — the
-length is re-read from the type's `scrdata` entry whenever the type changes
-and is never saved.
-
-**What `cstimer_module` can reach.** `getScramble` forwards every argument
-verbatim — `scramblers[type].apply(scramblers[type], arguments)` — so the
-callback is csTimer's own `(type, len, state, neutLevel)`:
-
-- ✅ **length / count** — measured on this machine: `getScramble('r3ni', 2)`
-  returns two numbered scrambles (`1)` `2)`) and `3` returns three, so for
-  MBLD `len` *is* the number of scrambles; `getScramble('333o', 10)` returns
-  ten moves (25 → 25), so for random-move types it is the move count. Our
-  pipeline already carries it end to end — `main.ts` → `scrambleLength(type)`
-  → `service.scramble(type, length)` → `protocol { length }` → the worker.
-  **Only the control is missing, not a single wire.**
-- ◑ **neutral orientation** — the 4th argument, and only partial-solve
-  scramblers read it. Measured 2026-11-03 on one seed with `n`/`1`/`2`/`6`:
-  `444ctud` and `444l8e` change, while `333`, `444wca`, `444bld`, `444edo`
-  and `444cto` return identical scrambles. csTimer passes `~~scrNeut`, so the
-  values are numbers. A control would do nothing on nearly every type —
-  decide at kickoff whether it is worth having at all.
-- ✅ **pre-scramble** and the **fast alias** — `setGlobal('preScr', …)` is
-  csTimer's own knob: it leaves `getScramble`'s output unchanged (measured
-  2026-11-03, and again 2026-11-05 including the scrambler's third argument)
-  and changes `getImage` of the same scramble, so the module draws the
-  diagram from it and the text is never rewritten. The fast alias is an id
-  map (`444wca` → `444m`, both in the catalogue with `defaultLength: 40`),
-  swapped at generation time.
-- ❌ **case filter — blocked upstream, not a bug.** `getExtra` and
-  `scrMgr.rndState` are bundle-internal; the module exports exactly five
-  functions (`getScrambleTypes`, `getScramble`, `setSeed`, `setGlobal`,
-  `getImage`) and `setGlobal` is just `kernel.setProp`. Doing it properly
-  needs an upstream export, or a faithful re-implementation of the
-  case-filter tables. Recorded here so nobody re-opens it as a defect.
-
-**Design calls (user, 2026-10-10; extended 2026-11-03):**
-
-- **Scope: length/count, pre-scramble and the fast alias** — neutral
-  orientation drops out (2026-11-03: measured to change only `444ctud`/
-  `444l8e`, nothing else), and the case filter stays blocked.
-- **The length resets on type change**, mirroring csTimer exactly: it is
-  re-read from the type's `defaultLength` whenever the type changes and is
-  **not persisted** — so no `Preferences` field and no `SessionEntry` field.
-  Anyone adding one later is working against this call.
-- **The control is one `Adw.SplitButton` in the header, not a picker row**
-  (user call, 2026-11-03): the button half opens the type picker, the arrow
-  half edits the type that is already chosen, so choosing and tuning are two
-  halves of one control. Its popover holds the length row, labelled by what
-  the number counts — `Moves`, `Number of scrambles` for MBLD, `Number of
-  cubes` for the relay. Where the catalogue fixes the length
-  (`defaultLength: 0`) the popover is detached, which libadwaita renders as
-  an insensitive arrow while the picker half stays live — the same effect as
-  csTimer greying its field, without freezing the type button. A separate
-  options button was rejected: it read as a second, unrelated action beside
-  the type, and cost a header slot.
-
-**Where it lives:** the split button joins `scrambleControls`, so the narrow
-layout carries it into the bottom bar with refresh/copy. The length belongs
-to `ScrambleFeed`: the generator takes `(type, length)`, and both a type
-change and a length change discard the visible **and** prefetched scramble,
-or the next solve starts on a scramble generated with the old length.
-
-**Landed 2026-11-03 (first pass: length).** `ScrambleFeed` now carries the
-length the way it carries the type: the generator takes `(type, length)`,
-`setType(type, length)` and `setLength(n)` restart on the existing sequence
-stamp, so a late result for the old pair is dropped rather than shown.
-`src/ui/scrambleOptions.ts` owns the popover and its rows,
-`src/ui/scrambleTypeControl.ts` the split button, and `main.ts` passes
-`scrambleLength(type)` on every type change — that is the reset, and the
-reason nothing is persisted. Measurements: the split button is 59 px wide
-against 74 for the old type + options pair (34 + 34 + 6 spacing), so the
-header's minimum shrank; `tools/scramble_control_probe.mjs` checks both
-halves, the per-type row, the single-callback edit, rounding, and the
-detach/re-attach of the popover around a fixed-length type (24 checks);
-`npm test` is 257. Live on Xephyr: `r3ni` at 5 → spin 3 → three numbered
-scrambles (5 × 117 words → 3 × 68), one `gdk_frame_timings_submitted` warning
-on the spin commit, the same one the popover shows in the probe.
-
-**Pre-scramble (2026-11-05, user call): the module does it.** It is a
-**global preference** (`Preferences.preScramble`, an entry row on the
-Scramble page of the Preferences dialog), not a popover row and not
-per-type: `main.ts` hands it to the worker with every request, and the
-worker sets it as csTimer's own `preScr` global (`cstimer.setGlobal`) before
-generating. The module then draws the diagram from that setup, so there is
-**no text prefixing anywhere** — the scramble text stays the bare scramble.
-
-Measured, and the reason for this split: `setGlobal('preScr', 'y')` changes
-`getImage(scramble, type)` for the same scramble (3x3 and 4x4, SVG content
-differs), while `getScramble` ignores the setting and also ignores the
-scrambler's third argument (`getScramble('333', 0, true)`), so the module
-cannot put the setup into the text even if asked.
-`tools/prescr_probe.mjs` holds the one-scramble-two-diagrams experiment.
-
-**Fast 4x4 (2026-11-05).** A `Fast scramble` switch in the type control's
-popover, shown only where `fastScrambleType()` has an answer — today just
-`444wca` → `444m`. It swaps the id in the generator only, so the chosen type
-stays what the session and the header show, and both scrambles are 40 moves.
-Session-only, like the length. Neutral orientation stays out (finding above).
-
-**Checkpoint for the user:** pick `WCA > 3x3 mbld`, set the count to 3 and
-get exactly three numbered scrambles; switch to `3x3x3` and watch the arrow
-grey out while the type button still opens the picker (`333` has
-`defaultLength: 0`). Then put `y` in Preferences → Scramble → Pre-scramble
-and watch the diagram turn with the scramble on screen, text unchanged.
-
-### M9 — landed 2026-11-06 (i18n)
-
-Order settled 2026-10-05: i18n goes **before every string-heavy feature**
-(M10 and M11), so those are written translated instead of swept afterwards.
-M8 (scramble options) sits *ahead* of it — pulled forward 2026-10-10 — so
-its handful of new labels are swept by this milestone rather than born
-translated. That is deliberate: M8 is small enough that sweeping it costs
-nothing, and waiting behind i18n would have delayed it for no gain.
-
-- **Runtime** — `src/core/i18n.ts` (pure: no `gi:*`, no Node): `setLocale(tag)`,
-  `t(key, params?)`, plurals via `Intl.PluralRules`, `formatCount()` and
-  `formatDate()` wrappers. A module-level locale, not a translator object
-  passed to every widget factory (decision 11).
-- **Catalogs** — `src/locales/en.ts` (`as const`, source of truth) and
-  `src/locales/zh-CN.ts` typed `Record<keyof typeof en, Message>` so the
-  compiler lists every missing translation. Key style: dotted by area
-  (`menu.*`, `prefs.*`, `stats.*`, `transfer.*`).
-- **Preference** — `language: 'system' | 'en' | 'zh-CN'` on `Preferences`,
-  validated in `normalizePreferences` with a test; default `system`, resolved
-  once in `main.ts` (before anything builds UI) and passed to `setLocale`.
-  Changing it → "restart to apply" toast.
-- **Sweep** — every literal in `src/ui/*`, plus `src/main.ts`'s menus,
-  toasts and tooltips, plus `src/ui/shortcuts.ts`. Scramble *group* names
-  (44) get translated; the 209 type names stay English for now.
-- **Timestamps stay as they are** — `formatTimestamp`/`formatFullTimestamp`
-  are deliberately compact and numeric (already locale-neutral, and the list
-  column is narrow); `Intl.DateTimeFormat` is used for the new PB-history
-  dates in M11, where there is room.
-- **Stock strings (probed 2026-11-06)** — node-gtk itself never calls
-  `setlocale`/`bindtextdomain` (grepped, no matches), but GTK's own
-  `gtk_init` does call `setlocale`; under `LANG=zh_CN.UTF-8`,
-  `g_dgettext("gtk40", "Close")` answers 关闭. GTK's and libadwaita's own
-  labels therefore localise when the desktop has their translations; our
-  catalogs cover every app-owned string either way.
-
-**Landed 2026-11-06.** `src/core/i18n.ts` carries the module-level locale,
-`t(key, params?)`, `Intl.PluralRules` selection and `formatCount`/`formatDate`;
-`src/locales/en.ts` is the source of truth and `zh-CN.ts` is a
-`Record<MessageKey, Message>`, with `npm test` at 267. `Preferences.language`
-(`system | en | zh-CN`) is validated per field and resolved once in `main.ts`
-before the window exists; changing it toasts a restart reminder. Every literal
-in `src/ui/*`, `src/main.ts`'s menus/toasts/tooltips and the shortcuts dialog
-now goes through `t()`; the 44 scramble *group* names and the four picker
-sections are translated, the ~209 type names stay English.
-`tools/i18n_probe.mjs` builds the timer, Preferences and the shortcuts dialog
-under `zh-CN` and reads the labels back from the widget tree.
-
-**Migrated to gettext 2026-11-15.** The typed Rust catalogs were correct for
-two languages and wrong for the third: adding one meant porting the whole
-table, and `one`/`other` was all any plural could be. `src/locales/en.rs` is
-now the msgid table, `po/zh_CN.po` carries the Chinese, and the `.po`
-header's `Plural-Forms` picks the form — so Polish or Russian would be a
-`.po`, not a `match`. `tests/i18n_catalogs.rs` replaces the compiler's
-exhaustiveness check: every key translated, no placeholder lost, template in
-step with `en.rs`. `cargo run --bin i18n_pot` writes
-`po/puzzle-timer.pot`; `msgmerge` folds it into each translation. Costs: one
-build prerequisite (`msgfmt`), one new module (`src/platform/i18n.rs`, which
-owns `setlocale`/`bindtextdomain`/`LANGUAGE` so `core/` stays pure), and the
-loss of per-key translations for identical English — `Sessions`, `Moves`
-and `{count} solve` each folded to the one reading that fits both uses.
-
-**Checkpoint for the user:** switch Language to 中文, restart, read back the
-sidebar app menu, the app-functions menu, Preferences and Statistics.
-
-### M10 — landed 2026-11-06 (csTimer import/export)
-
-- **Codec** — `src/core/csTimerFormat.ts`: `parse(text) → { sessions, warnings }`
-  and `format(sessions) → text`, following §5's format table exactly.
-  Round-trip tests are the point of the file.
-- **Import mapping** — penalty `0/2000/−1 → absent/'plus2'/'dnf'`;
-  `date × 1000`; the session's `scrType` applied to every solve (validated
-  against the catalogue, else the default); names truncated to 40 and deduped
-  by `SessionLibrary`; comments truncated to 500 (**`MAX_COMMENT_LENGTH`** —
-  a longer one passes our parser but is then rejected by `isSolve` on the
-  next load and would vanish silently); phase splits dropped and counted.
-  Sessions ordered by `rank`, each created via `SessionLibrary.create()` and
-  seeded straight into `Session` + `scheduleSave()`.
-- **Export** — all sessions, `properties = { sessionN, sessionData }`; the
-  save dialog follows immediately (no extra confirmation, decision 12).
-- **UI** — `app.importData` / `app.exportData` on the app-functions menu,
-  `<Ctrl+O>` / `<Ctrl+Shift+S>` (both free as of 2026-10-05; verify with
-  `Gtk.acceleratorParse`), entries in `Adw.ShortcutsDialog`.
-- **Probe first** — `Gtk.FileDialog.open/save` are typed
-  (`node_modules/.node-gtk-types/Gtk-4.0.d.ts:25093`, `open`/`openFinish`,
-  `save`/`saveFinish`) and `AsyncCallEnvironment` looks like exactly the
-  machinery a GIO async callback needs, but no one here has called one.
-  Fallback is `Gtk.FileChooserNative`.
-
-**Landed 2026-11-06.** `src/core/csTimerFormat.ts` parses and writes the
-format above; `src/core/sessionImport.ts` turns parsed sessions into library
-entries, and `SessionLibrary.create` gained a `beforeAnnounce` hook so the
-caller seeds the new `Session` before the list can load an empty file for it.
-Import validates the session type against the catalogue, dedupes names with a
-numeric suffix, truncates comments, counts dropped phase splits and reports
-malformed rows without losing the rest. Rows without a date — csTimer leaves
-the element off older solves — still import, with 0 for the timestamp and a
-blank date. Sessions are created with
-`activate: false` and the import switches once, to the first one, so a
-multi-session file does not queue a scramble for every type it passes
-through. The solve list and stats strip re-render only when the active
-`Session` object changes, not on every library event: rebuilding a 50 000-solve
-list once per created session froze the window for ~9 s on a 15-session
-import, and the same import now takes ~55 ms. Export writes
-`properties = { sessionN, sessionData }` and opens the save dialog directly.
-`src/platform/files.ts` does the async read/write; `main.ts` owns the two
-dialogs, the menu entries and `<Ctrl>O` / `<Ctrl>Shift+S`.
-
-**File dialog probe (2026-11-06).** `tools/file_dialog_probe.mjs` calls the
-real `Gtk.FileDialog`: the async callbacks fire under node-gtk with three
-arguments, and a `Gio.Cancellable` makes `openFinish`/`saveFinish` throw
-"Dismissed by user" / "Cancelled by application" rather than aborting. The
-filter (`patterns: ['*.json', '*.txt']`, because csTimer's own backups
-are `.txt` files of JSON) attaches without trouble. Under Xephyr
-the dialog is portal-backed and does not map in the nested display, so the
-file-picking half is a real-desktop checkpoint; `tools/import_probe.mjs`
-covers the file → sessions → index → files → export path headlessly.
-
-**Checkpoint for the user:** import a csTimer file and watch the sessions
-appear; export it back and open the result in csTimer.
-
-### M11 — landed 2026-11-08 (records and statistics)
-
-- **`core/stats.ts`** — add `ao50`, `ao100`, `ao1000` to `SPECS` (the trim
-  rules stay csTimer's `[1,1]`), spread (σ over finite effective times,
-  best/worst/range — cross-check csTimer's `timestat.js` while implementing),
-  and the incremental sorted window of decision 13.
-- **`core/records.ts`** (new) — `pbHistory(solves, kind)` →
-  `{ value, setAtMs, solveId, heldUntilMs | null }[]`. Strict improvement
-  only; DNF is ∞ so it can never be a record (and an all-DNF session is
-  handled the way `bestWindow` already handles it); a window can improve
-  without a new single, so both are tracked.
-- **`core/activity.ts`** (new) — local-day buckets, current and longest
-  streak, best day, rolling counts. Day boundaries come from `Date` getters
-  (local time, no `gi:`/Node needed).
-- **`ui/statsPanel.ts`** — `Adw.ViewStack` + `Adw.ViewSwitcher` tabs:
-  Summary (today's table), Records, Activity. Charts tab arrives with M12,
-  and the later M12 passes fold the other two tabs away: Records and the
-  overview figures join Summary, the heat map joins Charts.
-- **`ui/statsStrip.ts`** and the list's ao5/ao12 columns are **unchanged** —
-  the new windows are dialog-only.
-
-**Landed 2026-11-08.** `core/stats.ts` carries the three long windows and
-`spread()` (population σ, best/worst/range over finite times — the dialog no
-longer shows it; it stays for the M12 charts); `core/records.ts`
-is the strict-improvement history with `heldDays`/`heldSolves`; `core/activity.ts`
-buckets local days, fills the last 14, and derives both streaks, the rolling
-7/30-day counts and the best day. `ui/statsPanel.ts` puts them in three
-`Adw.ViewStack` tabs — Summary, Records, Activity — with the documented
-`Adw.ViewSwitcher` + `Adw.ViewSwitcherBar` pair, inside an `Adw.ToolbarView`
-so the bar hands its height back to the stack: below the same 450 px
-breakpoint as the table, the header swaps the switcher for an `Adw.WindowTitle`
-and the bar appears at the bottom (node-gtk cannot box the documented
-`title-widget = NULL`, so a real title widget takes its place). Choices worth
-keeping: statistics are **per session** (an "all 3x3" scope would need its own
-naming); the summary is a `Gtk.ColumnView` (a `Gtk.StringList` of row labels,
-with each cell reading its value by position, so no custom GObject subtype);
-total time lives in the overview figures; a current streak counts through
-*yesterday* (the day is not lost until it has fully passed); the overview
-figures and the thirteen-week calendar heat map (so a gap in a streak is
-visible) started as two Activity sections and moved to Summary and Charts with
-M12; the heat map is scaled against the busiest day *inside* its window and leaves future
-days blank, and its cells grow as squares with the card width instead of
-widening the gaps; an undated imported solve is counted separately instead of
-becoming 1970. `tools/stats_probe.mjs` checks the tabs, the summary
-ColumnView, the seven record expanders, the 91-cell heat map and tab switching
-headlessly. The strip and the list's ao5/ao12 columns still know only their own
-two windows.
-
-**Checkpoint for the user:** the Personal bests section dates and "held
-for" figures against what you remember of your own PBs.
-
-### M12 — landed 2026-11-10 (charts)
-
-- **`core/charts.ts`** — `histogram()` counts finite times into csTimer's
-  automatic step ladder (about ten bins), and `trend()` returns single /
-  ao5 / ao12 points normalized to 0…1 plus the value-axis ticks. DNFs are
-  gaps in both.
-- **`ui/charts.ts`** — one `chartFrame()` keeps the y-label rail, grid lines
-  and plot padding aligned. Cairo draws rectangles and paths only; every
-  label is a `Gtk.Label`, including the three-cell x axis and the trend
-  legend. The distribution has no value axis — heights are relative to the
-  busiest bin — and the trend labels whole seconds (one decimal below a
-  second), so the rail stays narrow and the plot takes the rest.
-  `Gtk.DrawingArea.setDrawFunc` and `setSourceRgba`/`stroke`/`fill` were
-  probed under node-gtk before use (rule 6).
-- **The tabs** — **Summary** and **Charts** only. Summary carries the
-  averages table, the overview figures and the PB history (Personal bests);
-  Charts carries the time distribution, time trend and the Recent days heat
-  map.
-- **`tools/stats_probe.mjs`** now checks two tabs, the table, figures and
-  PB history under Summary, the heat map under Charts, both canvas names,
-  and that both canvases get a real allocation after switching to Charts.
-
-**Checkpoint for the user:** open Statistics → Charts on a session with
-solves; the bars should track the spread of times, and the gray/red/blue
-lines the singles, ao5 and ao12 over solve order. Scroll down for the heat
-map, now at the bottom of the same tab.
-
-### M16 — landed 2026-11-16, published 2026-11-18 (AUR package, Rust)
-
-Opened 2026-10-06 as the one exception to the packaging line in §1. The
-package was originally the node-gtk tree; **since M18 (2026-11-10) it packages
-the Rust binary instead.** The old Node measurements stay in the `legacy`
-branch's plan and in this file's history; nothing in them applies to the Rust
-package.
-
-**Blockers, both deliberate:**
-
-- **M18 must reach parity first.** A package is the port's first release, not
-  a parallel product. **Cleared 2026-11-14** (`v0.4.0`).
-- **The repo must be public at tag time.** `makepkg` fetches every `source=()`
-  entry over plain HTTP, so `github.com/xlucn/puzzle-timer` as it stands is
-  unbuildable for anyone without SSH keys. **Cleared 2026-11-16**: the tag
-  tarball answers 200 to an unauthenticated GET.
-
-**The recipe** is `packaging/aur/PKGBUILD` for **`puzzle-timer-git`**, which
-tracks `main`; a release package (`puzzle-timer`) is the next-tag job: the
-same recipe with a literal `pkgver`, a release-tarball `source=` and a
-checksum, instead of `pkgver()` and `SKIP`. It lives in the source tree so it
-is reviewed with the code and copied to the AUR repository at submission. The
-AUR's own `.SRCINFO` is generated when it is needed
-(`makepkg --printsrcinfo > .SRCINFO`) and deliberately not tracked here.
-
-- `source=("$pkgname::git+$url.git#branch=main")`; `pkgver()` reads the
-  version from `Cargo.toml` and describes only its `v<version>` tag, matching
-  the CI version job: the rolling `snapshot` release also creates a tag and
-  must not be picked. It turns the result into `<tag>.r<count>.g<hash>` — the
-  usual VCS form — and strips the tag's leading `v`, because pacman sorts
-  `v0.4.0.r14.g2526067` *below* `0.4.0` (`vercmp` gives -1) and an AUR helper
-  would then keep offering the same build as an update. The `r<count>` keeps
-  every commit sorting above the one before; the fallback covers a clone with
-  no matching tag.
-- `depends=('gtk4' 'libadwaita' 'webkitgtk-6.0')` — the last one provides
-  `libjavascriptcoregtk-6.0`. That is the price of embedding the scramble
-  engine without shipping V8: **measured 138.6 MiB installed** on top of
-  gtk4's 54.0 MiB and libadwaita's 5.3 MiB, so a GNOME box already has it
-  (Epiphany, Help) and a bare one pays it once. A V8 static build stays the
-  alternative if that trade is ever wrong.
-- `makedepends=('rust' 'pkgconf' 'meson' 'ninja' 'git' 'gettext')`: `rust`
-  brings cargo, `git` is what a VCS source needs, `ninja` runs Meson's build
-  command directly, and gettext compiles the catalogs during `cargo build`.
-- `build()`/`package()` are `meson setup --buildtype=release --prefix=/usr` +
-  `meson compile` + `DESTDIR="$pkgdir" meson install -C build`. Meson owns
-  every path the package installs — binary, desktop entry, all three icon
-  directories, the licence and the gettext catalogs — and it bakes the prefix
-  into the binary so `$prefix/share/puzzle-timer/locale` is found at runtime
-  (the catalogs left `$datadir/locale` on 2026-11-19 because Flatpak splits
-  that directory into a language-filtered extension; see M17). A bare
-  `cargo build` would leave the binary reading `OUT_DIR` and quietly stay
-  English, which is why the -git package does not use one.
-- The entry lands as `io.github.xlucn.PuzzleTimer.desktop`, the application
-  id, because the shell pairs a window with a `.desktop` file by that name;
-  the first install showed the generic icon, which is what put
-  `tests/desktop_entry.rs` around the naming. `provides`/`conflicts` on
-  `puzzle-timer` keep it from being installed beside the release package.
-- The app's data directory and JSON schema do not move: a user upgrading from
-  `0.3.0` keeps every solve.
-- `check()` is deliberately empty: `cargo test` needs a second compile and the
-  suite already gates CI on every push.
-
-**Measured 2026-11-16** (a -git build at `d745f10`, Arch's rust
-1.99.1/gtk4 4.24.1/libadwaita 1.10.0/webkitgtk-6.0 2.54.2): `pkgver`
-`0.4.0.r246.gd745f10` under the first `pkgver()` (commit count from the root),
-1,971,360 B stripped binary, 868 KiB `.pkg.tar.zst`, with
-`usr/bin/puzzle-timer`, the entry, the five icons and
-`usr/share/puzzle-timer/locale/zh_CN/LC_MESSAGES/puzzle-timer.mo`. The binary
-contains `/usr/share/puzzle-timer/locale` and no build directory. `namcap` reports only
-implicitly-satisfied dependencies (glib2, pango, cairo, libgcc, glibc,
-hicolor-icon-theme) and the `ld-linux` false positive every Rust package gets.
-`xprop` on the installed window gave
-`_GTK_APPLICATION_ID=io.github.xlucn.PuzzleTimer` and
-`WM_CLASS="puzzle-timer"`, which is the pair the entry name and
-`StartupWMClass` follow. The `git describe` form now in the file yields
-`0.4.0.r14.g2526067` at HEAD (`r14` counts commits since `v0.4.0`) and
-`vercmp` puts it one above `0.4.0`.
-
-**Published 2026-11-18:** the AUR repository exists and the package page is
-live at <https://aur.archlinux.org/packages/puzzle-timer-git> — maintainer
-`xlucn`, `provides`/`conflicts` on `puzzle-timer`, dependencies exactly
-`gtk4`, `libadwaita`, `webkitgtk-6.0`, makedeps `rust`, `pkgconf`, `meson`,
-`git`, `gettext`. The `.SRCINFO` snapshot read from the
-RPC says `0.4.0.r13.gd745f10-1`; that is only the state at push time, since
-`pkgver()` recomputes from the clone on every build, so a `-git` install
-tracks `main` and currently lands on the newer `r…` form. Nothing else gates
-M16.
-
-The AUR copy is hand-maintained and no longer byte-identical to
-`packaging/aur/PKGBUILD`: it carries the maintainer's e-mail, a shorter
-`pkgdesc`, and none of the tree's explanatory comments. The logic is the
-same (VCS source, `git describe` pkgver, Meson build/package). If the tree
-copy is meant to stay the reviewed one, reconcile it deliberately rather than
-copying over the published file.
+The unfinished milestones and held work are collected here; the landed blocks
+in [6. Milestones](#6-milestones) are the history.
 
 ### M17 — open 2026-11-18, repurposed for Flatpak
 
@@ -1721,204 +200,6 @@ files must land in the sandbox's `~/.var/app/io.github.xlucn.PuzzleTimer`
 and survive a restart; the inspection beeps are expected to fall through to
 `paplay` there, so listen for them.
 
-### M18 — landed 2026-11-14 (Rust port, `v0.4.0`)
-
-Landed as `v0.4.0` on 2026-11-14: every exit criterion below was measured,
-the tag is cut, and `main` carries the Rust app. One post-release fix
-(`b9449f0`) puts touch back in charge of the timer whatever `mouseStart`
-says; the release candidate had tied both to the option.
-
-Opened 2026-11-10 by user call: **the node-gtk/TypeScript stage is temporary;
-the app is ported to Rust in `main`, and the v0.3.0 tree is frozen on branch
-`legacy`.** M18 is a rewrite of the same app, not a feature release: parity is
-the exit condition, and new features wait.
-
-**Why Rust (and why not Vala yet).** `RUST-PORT.md` measured the module
-question: every candidate engine reproduces all 206 scrambles byte-for-byte,
-so the dependency is **embedded, not ported**. Six engines were tested;
-JavaScriptCore 2.54 ships as a system library, needs a ~10-function host shim,
-and keeps the binary small. On the GUI side, `gtk4` 0.11.5 binds up to GTK
-4.24 and `libadwaita` 0.9.2 up to libadwaita 1.9 (the app uses no 1.10-only
-accessor), so the newest widgets the app needs are available. The GTK feature
-floor is 4.22 rather than the crate's newest, because no 4.24-gated symbol is
-used and Ubuntu 26.04 — the CI runner — ships GTK 4.22. Rust also gives
-`cargo test` a clean home for `core/`'s 2,053 test lines and memory safety for
-the callback-heavy UI. Vala is measured in §10 of `RUST-PORT.md` and gets its
-own comparison milestone (M19) rather than a coin flip now.
-
-**Stack:**
-
-| Layer | Choice |
-|---|---|
-| UI | `gtk4` 0.11 (`v4_22`) + `libadwaita` 0.9 (`v1_9`) — crate import names are `gtk4`/`libadwaita` in these versions; 4.22 because no 4.24-gated symbol is used and Ubuntu 26.04 ships 4.22 |
-| scramble engine | JavaScriptCore 6 (`javascriptcoregtk-6.0`), bound with the 8-function FFI proven in `tools/rust-embed/probe-jsc`. **JSC is the default for binary size**; **V8** (`v8` crate) is the alternative when a self-contained engine beats the 139 MiB `webkitgtk-6.0` dependency. Both sit behind `src/scramble/`'s `ScrambleEngine`. |
-| scramble module | vendor `cstimer_module` 0.1.5's bundle; evaluate the shim once per context; never reimplement the maths |
-| core | pure Rust modules, no GTK/JSC/IO; `cargo test` |
-| persistence | `serde_json` + the existing atomic-write rules and XDG paths |
-| CSPRNG | OS entropy (`getrandom` or `/dev/urandom`) |
-| i18n | gettext: English msgids in `src/locales/en.rs`, `po/*.po` catalogs, `msgfmt` at build time |
-| charts | `gtk4::DrawingArea` + `cairo` |
-| audio | spawn the same `pw-play`/`paplay`/gst/`aplay` fallback |
-| build | Cargo; one binary plus `data/` (desktop file and icons); the stylesheet and changelog are embedded |
-
-**Port order** (each step keeps the tree compiling and tested):
-
-1. **Scaffold + engine.** Cargo project, minimal Adw window, vendored bundle,
-   JSC context on one worker thread, seed + `getScramble`/`getImage` over a
-   channel, and a sweep binary that proves `OK=206 images=177 failures=0`.
-2. **Core, in dependency order.** `time`, `timer`, `stats`, `charts`,
-   `records`, `activity`, `session`, `sessionLibrary`, `csTimerFormat`,
-   `sessionImport`, `scrambleTypes`, `scrambleFeed`, `layout`, `i18n`,
-   `preferences` — porting each module's tests with it.
-3. **Platform.** Store (same paths/schema/atomic rename), random, audio, meta
-   (version from `Cargo.toml`, release notes from `CHANGELOG.md`).
-4. **UI shell.** `Adw.OverlaySplitView`, `Adw.Breakpoint`s, the sidebar and
-   header, timer readout, scramble panel, the continuous-size plumbing from
-   `Gdk.Surface::layout`, CSS.
-5. **UI features.** `Gtk.ColumnView` list + factories, editors, session
-   manager (including drag reorder), statistics (Summary + Charts + heat
-   map), preferences, shortcuts, About, import/export file dialogs.
-6. **Parity + cutover.** Probe suite, live keyboard/touch checkpoint, data
-   round-trip against a real `~/.local/share/puzzle-timer` tree, then tag
-   `0.4.0`.
-
-**Hard rules carried into the port:**
-
-- **Data compatibility is not optional.** The Rust app reads the same
-  `sessions/_index.json` and per-session files, with the same schema and
-  quarantine rules; a user must be able to upgrade without losing solves.
-- **A scramble never runs on the main thread**, and **one thread owns the JSC
-  context**; results come back to the UI through a channel + idle, never by
-  touching the context from a second thread.
-- **`core/` stays free of GTK, GLib, JSC and IO**, so its tests run headless
-  exactly like the Vitest suite did.
-- **No bare user-visible literals.** The typed catalogs are ported before the
-  string-heavy UI; `en` remains the source of truth and the compiler must
-  catch a missing key.
-- **Native adaptive widgets, not reimplementations.** `Adw.OverlaySplitView`,
-  `Adw.Dialog`, `Adw.PreferencesDialog`, `Adw.ToastOverlay`,
-  `Adw.StatusPage`, `Adw.ViewSwitcher` + `ViewSwitcherBar`; sizes stay a
-  continuous function of the window.
-- **No feature work disguised as porting.** A missing feature is a parity
-  bug, not an excuse to redesign it; record genuine bugs instead.
-
-**Risks to probe early:**
-
-- libadwaita-rs 0.9.2 stops at `v1_9`; the app uses `Adw.Sidebar` (1.9), not
-  the 1.10-only `prefix`/`suffix`, but re-check every new widget against the
-  crate features.
-- `webkitgtk-6.0` is a 139 MiB installed dependency on a bare system; M16/M17
-  must decide whether that is acceptable or whether V8 static is the better
-  package.
-- `Gtk.ColumnView` factories, drag-and-drop, Cairo draw functions and
-  `Intl`-style date formatting all need a Rust shape; each gets a small probe
-  before the UI around it.
-- The Node probe suite (`.mjs` files) does not run against Rust. Port the
-  behavioural checks to Rust probe binaries under `tools/`; keep the
-  checkpoints, not the implementation.
-
-**Landed (2026-11-11 → 2026-11-12):** `main` is the Rust crate. All fourteen
-`core/` modules are ported with their tests (327 tests), `platform/` holds the
-store, entropy, audio, metadata and transfer, and `scramble/` runs the bundle
-on its own thread behind `ScrambleEngine`. The UI is the real shell: sidebar,
-`Gtk.ColumnView` list with undoable delete, timer over the core state machine,
-scramble panel with the diagram, the type picker and its options, statistics
-(Summary + Charts + heat map), preferences, shortcuts, the session manager
-with drag reorder, and csTimer import/export.
-
-Three parity checks are green as of 2026-11-12:
-
-- `cargo run --release --bin scramble_sweep -- --dump | md5sum` gives
-  `7750f9e8e1eaf18540c43a8ec7f6d574`, the Node reference's hash — the port's
-  own bridge reproduces seed parity, not just the probes.
-- A copy of a real `~/.local/share/puzzle-timer` tree (18 index entries, 15
-  session files) loads, runs and quits byte-identical; deleting `_index.json`
-  makes the app rebuild and write it back once.
-- Keyboard checkpoints under Xephyr: a space-hold solve records with its
-  scramble, and Ctrl+N/S/M/E/T/,/?/O/Shift+S and F2 all reach their dialogs.
-
-**Parity audit (2026-11-13 → 14):** every file in `legacy:src/ui/` was read
-beside its `src/ui/` counterpart, one at a time, plus the pieces of `main.ts`
-that build the shell. "Green" had only meant *the feature exists*; the audit
-asked whether it is the same widget doing the same thing. It mostly was — the
-scramble panel's ghost/pending/error rule, the options popover, the statistics
-page and its charts, the time formatter and the font-size provider already
-matched line for line — but eleven differences were real, and each is now a
-commit rather than a note (two more came out of the live checkpoint run, at
-the end of the list):
-
-- the window used the *measured* content width on its first pass, so the timer
-  opened at the small size until the first resize (`ff9f2d5`), and the frame
-  clock ran whether or not anything was moving (`ff9f2d5`);
-- renaming a session and creating one had two different prompts; they are the
-  same dialog with the same validation (`db64eb9`);
-- the session manager did not follow a switch made in the sidebar (`4253b2b`),
-  and the shortcut list was grouped by module instead of by the original's
-  order (`ce0953b`);
-- the solve editor opened on Cancel's neighbour at 440 px with no suggested
-  action and stripped the catalogs' Alt+O/2/D mnemonics (`a0be680`);
-- one generic toast stood in for the three store notices, and a session file
-  that failed on first touch — not at startup — said nothing (`baa8352`);
-- the main menu had three sections, no Statistics, an unnamed About and a
-  static Fullscreen label (`f1a4438`);
-- the readout asked to expand past its text and scored the inspection
-  countdown on one state too many (`c38160f`);
-- the type picker was one flat searchable list rather than the original's
-  two-level `Adw.NavigationSplitView` + `Adw.Sidebar` with its 540 px
-  collapse (`40b75cb`);
-- a stored type id the catalogue does not know was adopted anyway (`ddceb71`);
-- the length spinner stepped by ten on PageUp/PageDown (`9fefe4d`);
-- recording a solve never reached disk until the window closed: the store
-  queued the bytes and nothing armed its debounce clock (`6b39bf7`);
-- a rewritten file had its keys sorted and its whole numbers printed `…​.0`,
-  which is not the shape v0.3.0 wrote (`1c9cc83`).
-
-Nothing from the audit is left open. The legacy `src/core/` list differs only
-by `calendar.rs` (the GLib date formatter's month names, which `platform/date`
-owns) and by tests moving next to their modules.
-
-**Measured build (2026-11-14, `2cdf1fc`):** a clean `cargo build --release`
-gives a **2,758,944 B** `puzzle-timer` (1,982,432 B stripped); the sweep
-binary is 1,064,488 B (819,288 B stripped) and links
-`libjavascriptcoregtk-6.0.so.1`. The earlier 614 KiB figure was the bare
-scaffold, before the UI was ported. The full
-206-type sweep through the Rust bridge reports `generated OK=206 empty=0
-images=177 failures=0 total=206`. The JSC library's 139 MiB installed
-dependency is the trade-off M16 must weigh against a static V8 build; that
-V8 backend would be a local change inside `src/scramble/`, not a rewrite of
-the app.
-
-**Exit criteria:** `cargo clippy --all-targets -- -D warnings` clean,
-`cargo test` at least the v0.3.0 test count, the 206-type sweep green, the set
-of live checkpoints signed off, existing data files open unchanged, and
-`0.4.0` tagged.
-
-**Port closed 2026-11-18.** A second, independent pass re-checked the port
-against `legacy` rather than against the audit's own notes: the catalog is
-215 `MessageKey`s for the legacy file's 215 keys, with no invented string and
-no key left unused; preferences keep their three pages, thirteen rows,
-defaults and clamps; the store keeps its paths, file versions, 250 ms debounce
-and `*.corrupt-<ms>` quarantine; the accelerators, chart colours, 13-week heat
-map and 250-scramble history match; 335 tests pass against v0.3.0's 329; the
-sweep still hashes to `7750f9e8…`.
-
-One drift came out of it: the solve editor collapsed a scramble at **120**
-characters instead of the 200 v0.3.0 measured, so 30 catalogue types between
-those lengths — 4x4, 5x5, clock, square-1, the 2–3–4 relay — arrived behind a
-click that used to show the whole sequence. Fixed in `b0e4ef8`; the dialog is
-the same 480 px, so the original measurement still holds.
-
-The live half of this pass was blocked by the host, not the app: it has no X11
-window manager (`sway` is Wayland and this `mutter` is the Wayland
-compositor), so under Xephyr the window never becomes active, application
-accelerators (`Ctrl+Q`, `Ctrl+T`, `Ctrl+,` …) do not fire, and pointer presses
-are consumed without activating a row. Raw key events still reach the window —
-a space-hold solve was recorded and written to disk — but dialogs cannot be
-opened by keyboard here. Future sessions: run an X11 window manager on the
-nested display (or accept controller-level checks only); the keyboard
-checkpoints recorded on 2026-11-12 and the Adaptive Preview warning run remain
-the live evidence.
-
 ### M19 — scheduled (Vala comparison, after M18/M16/M17)
 
 Opened 2026-11-10 by user call: Rust ships first, then try the same port in
@@ -2063,103 +344,50 @@ split, the borrow checker over callback-heavy UI and session code, the
 measured V8/Chakra Windows builds, and an already-frozen data format. Vala
 has to beat those on UI friction and package size, not only on the module.
 
-### External timers — landed 2026-12-19 (post-M18 feature)
 
-**Why audio, not serial.** The user's QiYi timer has a 3.5 mm Stackmat output.
-The host has no serial port; the timer's signal is captured through the laptop
-combo jack's analog microphone input and decoded in pure Rust from 48 kHz
-mono PCM. A USB audio adapter was tried and parked: its coupling, filtering
-and ringing distort the 1200-baud waveform, and adapter-specific DSP is not
-worth it. A splitter that routes the timer to the microphone side is required
-on the combo jack.
+---
 
-**Implementation (`2518a61`, 2026-12-19):**
+## 6. Milestones
 
-- `core/stackmat.rs` — pure decoder: rail tracking, hysteresis, 1200-baud 8N1
-  UART sampling and 10-byte packet validation; tests cover clean, clipped,
-  noisy, chunked and silent input.
-- `platform/stackmat.rs` — `pactl` source listing, `pw-record` → `parec` →
-  `parecord` fallback, 16-bit mono 48 kHz capture thread and `async_channel`
-  events; dropping the capture stops the recorder. Under `FLATPAK_ID`,
-  `parec`/`parecord` come first because the runtime's `pw-record` cannot
-  connect to a native PipeWire socket from the sandbox; a recorder that exits
-  immediately is skipped for the next one.
-- `core/timer.rs` — external packet mode: a running packet starts/updates the
-  solve, a non-zero idle packet stops and records the timer's displayed time,
-  and a zero idle packet resets; extrapolation between packets is capped at
-  250 ms.
-- `ui/timer_flow.rs`, `timer_view.rs`, `preferences.rs` — enable switch, input
-  source chooser persisted as `stackmatInput` / `stackmatDevice`, hint line
-  and error toast. External mode bypasses WCA inspection and sound cues, and
-  ignores keyboard/mouse/touch start and stop.
-- `en.rs`, `po/zh_CN.po`, catalog tests and the Unreleased CHANGELOG entry.
+Each milestone ends with a runnable app.
 
-**Hardware evidence.** The timer, cable and splitter decode idle and running
-packets on the combo jack. The apparent failure was the input source: the
-desktop default was `alsa_input.pci-0000_64_00.6.HiFi__Mic1__source`
-(Digital Microphone), while the jack is on `Mic2__source` (Stereo
-Microphone). Selecting Mic2 and recording mono 48 kHz reproduced decoding
-from the app's exact capture command. Firefox/csTimer had the same wrong
-source. The timer sends packets about ten times a second and powers off after
-ten minutes idle. Capture volume at 63/63 clips with Mic Boost 3/3; decoding
-still works, and lowering gain is optional.
+Blocks below are in **chronological landing order, not numeric order**; the
+unfinished M17 and M19 blocks are at the top under **Open work**. Milestone
+numbers are stable identifiers from here on — they are about to appear in tag messages
+and changelog entries, so renumbering (done twice already) is no longer free.
+The queue is **M17 (Flathub)**; M19 (Vala) is on hold by user call
+2026-12-24, and stackmat landed post-M18 as an external-timer feature on
+2026-12-19. M13 landed on 2026-10-22
+as `v0.1.0`, M14 on 2026-10-23, M7 on 2026-10-28, **M15 on 2026-10-31**,
+**M8, M9 and M10 on 2026-11-06**, **M11 on 2026-11-08**, **M16 on
+2026-11-16** and **M18 on 2026-11-14** (tagged `v0.4.0`), and the landed
+M0–M6 log opens the history. A number never moves: only the queue does.
 
-**Follow-up (2026-12-24, committed `d23a332`):**
+| # | Deliverable | Done when |
+|---|---|---|
+| **M0** | Scaffold via `npx node-gtk create`; `core/timer.ts` state machine; hold-space timing with µs precision and key-repeat handling | App times accurately; Vitest green on the state machine |
+| **M1** | Scramble worker (`worker_threads`) + prefetch queue + scramble panel + scramble-type selector | 206 types, zero UI freezes |
+| **M2** | Record solves → `Gtk.ColumnView` → atomic JSON in XDG data dir, restart-safe; undo/delete | A usable timer |
+| **M3** | Sessions: create/rename/switch/delete, per-session lists and stats, header dropdown | Multi-session works |
+| **M4** | Statistics ported from csTimer rules (ao5/ao12/mo3 trimming, DNF-as-∞, PB target), penalties `+2`/`DNF`, WCA inspection with beeps, per-session scramble type | Feature-complete core |
+| **M5** | Preferences dialog, full shortcut set, scramble image (Rsvg), dark-mode theming, empty states/toasts, polish | Something to use daily |
+| **M6** | Adaptive layout: `Adw.Breakpoint`-driven drawer sidebar on narrow windows (retiring the "drawer is M5 polish" note), a header that adapts instead of truncating, sidebar width bounds that grow with large windows instead of pinning at 320, timer/scramble that use the space they get | The layout looks deliberate at every window size |
+| **M7** | Size preferences: timer readout / scramble text / scramble diagram scales, applied by `layoutFor()` rather than beside it; the duplicated diagram caps unified | A size slider changes the live UI and the 360×294 floor still holds |
+| **M8** | Scramble type options: length/count, neutral orientation, pre-scramble, fast alias; case filter documented as blocked upstream | Pick `3x3 mbld`, set 3, get exactly three numbered scrambles — and the control resets on type change — **landed 2026-11-06: neutral dropped by measurement, case filter stays blocked** |
+| **M9** | i18n: `core/i18n.ts` (`t()` + `Intl.PluralRules`), typed catalogs in `src/locales/`, `language` preference, sweep of every existing UI string | Switch to 中文, restart, and the UI reads Chinese — **landed 2026-11-06** |
+| **M10** | csTimer JSON import/export: pure `core/csTimerFormat.ts` codec, `Gtk.FileDialog` open/save, `app.importData`/`app.exportData` with `<Ctrl+O>` / `<Ctrl+Shift+S>` | A csTimer file imports into new sessions and exports back out — **landed 2026-11-06** |
+| **M11** | Records & statistics: PB history, σ/best/worst/range, ao50/ao100/ao1000, per-day activity, `Adw.ViewStack` tabs in the Statistics dialog, incremental sorted window | The Statistics dialog answers "when did I set that, and for how long?" — **landed 2026-11-08** |
+| **M12** | Charts: distribution histogram + time trend, math in `core/`, `Gtk.DrawingArea` in `ui/` | Both charts render and track the session — **landed 2026-11-10** |
+| **M13** | Release readiness: version from `package.json`, CHANGELOG, `Adw.AboutDialog` with the right licence and credits, AI-assistance disclosure, user-first README, icon, public name | `git tag v0.x.y` on a repo a stranger can clone and run |
+| **M14** | Touch input: `Gtk.GestureClick` on the main content view (same `keyDown`/`keyUp` calls as Space), inspection's missing cancel button, and a re-measure of the 360×360 overlap | A solve starts with a finger, and the floor layout is confirmed clear — or fixed |
+| **M15** | Phone runtime evaluation: arm64 Node, node-gtk native binding, audio, input — a verdict, not a port | A written result: a scoped packaging milestone, or "not viable" — **landed 2026-10-31: viable; M17 attached** |
+| **M16** | AUR package: `puzzle-timer-git` PKGBUILD tracking `main`, system JavaScriptCore, Meson install of binary, entry, icons and catalogs | `makepkg -si` installs it and `/usr/bin/puzzle-timer` launches from outside the source tree — **landed 2026-11-16; published to the AUR 2026-11-18** |
+| **M17** | Flatpak: `org.gnome.Platform//51` (system GTK, libadwaita and JSC), Meson build, local user install first; Flathub later with AppStream metainfo and vendored crates | `flatpak run io.github.xlucn.PuzzleTimer` launches with the app icon, 中文 and a recorded solve that survives a restart — **local build and CI landed 2026-11-20; the Flathub half and the user checkpoint are open** |
+| **M18** | Rust port of the v0.3.0 app, same UI, features, data paths and catalogs | `v0.4.0` tagged with the parity audit closed — **landed 2026-11-14; closed 2026-11-18** |
+| **M19** | Vala port to full feature and UI parity, built on a branch against the same data directory **for comparison only** | The parity gate in the M19 block passes and the comparison is recorded; `main` stays Rust — **on hold since 2026-12-24; full-parity comparison plan since 2026-12-05** |
 
-- Preferences input-source subtitle tells the user to try another source if
-  the timer is not detected, such as a stereo microphone instead of a digital
-  microphone. The Input source ComboRow uses a custom ellipsizing label
-  factory so long selected source names fill the dropdown button and only
-  truncate when the row has no more room (libadwaita's default factory caps
-  labels at 20 characters).
-- The timer hint warns "No timer signal …" after three seconds without a
-  packet and clears on the next packet.
-- `docs/external-timer.md` is linked from the README as the setup and
-  troubleshooting guide.
-- **Live hardware checkpoint (2026-12-24):** native debug app on Xephyr used
-  `pw-record` pinned to Mic2, recorded a 1.789 s solve to an isolated data
-  directory, and the user confirmed the no-signal warning cleared while the
-  timer was on. The Flatpak first reproduced the `pw-record` sandbox failure
-  (`Host is down`, capture ended); after the PulseAudio-first fix it used
-  `parec`, received the timer stream and recorded a 1.693 s solve in the
-  sandbox data directory. Both runs bypassed inspection and saved the timer's
-  exact displayed time. The Flatpak test data was restored afterwards.
-- Windows capture is not added; USB-audio adapters stay unsupported. M19 is on
-  hold.
-
-**Follow-up (2026-12-25):**
-
-- Stackmat mode now keeps keyboard, mouse and touch controls active until a
-  valid packet is decoded. After three seconds of silence it falls back to
-  local controls with a no-signal toast, and re-engages external mode when
-  packets resume while the local timer is idle or stopped. Capture-start
-  errors and capture stops also leave local controls usable; a running
-  external solve is abandoned while a stopped result stays visible. The
-  recorder is stopped on window close and Quit.
-- Saving data now returns failure status from the store. Failed session,
-  index and preference writes raise the new save-failure toast, log the
-  operation, path and OS error, and keep queued session data for retry.
-
-### After M18 — ideas held for the port's exit
-
-Invariant 10 parks new features until M18 is out, so ideas land here with the
-design already checked against the code, and are not implemented early.
-
-- **Click the scramble to read it full-window** (2026-11-18, user idea;
-  **landed in v0.5.0** as click/tap-to-expand in `ui/scramble_panel.rs` and
-  `App::toggle_scramble_expanded`). Long
-  scrambles (7x7's 100 moves, megaminx) already scroll, but inside a
-  `scramble_max_height` slot of 90–240 px (`core/layout.rs`), so only two or
-  three lines are visible. Clicking the text would give the panel the whole
-  content height and hide the timer; Escape (already routed through
-  `App::key_down`) or a second click collapses it, and a new scramble
-  collapses it too. Expansion should be refused while the timer is running or
-  inspecting, and the label can only become selectable while expanded —
-  otherwise a select-drag fights click-to-collapse. No new widgets are
-  needed: `scramble_panel` already holds the label in a `Gtk.ScrolledWindow`,
-  so this is a flag plus an expanded cap in `layout_now`, a `GestureClick` on
-  the label, and one `key_down` branch. v0.3.0 has no such view, so this is a
-  feature, not a missing port.
+**Post-MVP backlog:** packaging beyond M16/M17 (deb). Stackmat-compatible
+external timers landed post-M18 on 2026-12-19.
 
 ### M0 — landed 2026-09-30
 
@@ -2781,12 +1009,1803 @@ Evidence:
 
 ---
 
+### M13 — landed 2026-10-22 (release readiness)
+
+Both halves landed and `v0.1.0` is tagged and pushed. The sub-blocks below keep
+the decisions and the evidence that produced them, and the release checklist at
+the end of the block is green — it is the recipe for the next cut.
+
+**A — versioning, tagging and disclosure**
+
+**Tagging is part of this milestone** (user call, 2026-10-16). The scheme:
+
+- **`0.0.x` = internal stages; `0.1.0` = the first public release**, which is
+  what this milestone delivers. The PKGBUILD draft's `pkgver=0.1.0` already
+  points at it.
+- **Backfill `v0.0.1 … v0.0.7`** onto the seven landings that already
+  happened. Their commits are unambiguous — M4/M5/M6 each end in an
+  `M# stage N: PLAN … evidence` commit, M1–M3 in a `docs: hand off M#`
+  commit:
+
+  | tag | commit | milestone |
+  |---|---|---|
+  | `v0.0.1` | `234c32e` | M0 · 2026-09-30 — scaffold, hold-space timer, X11 harness |
+  | `v0.0.2` | `bdf41f4` | M1 · 2026-10-01 — scramble worker, prefetch feed, panel |
+  | `v0.0.3` | `5e5ed19` | M2 · 2026-10-01 — ColumnView list, atomic store, undo |
+  | `v0.0.4` | `5ea184f` | M3 · 2026-10-01 — session library, per-session lists |
+  | `v0.0.5` | `5768101` | M4 · 2026-10-02 — statistics, penalties, WCA inspection |
+  | `v0.0.6` | `7aca698` | M5 · 2026-10-02 — preferences, theming, SVG diagram |
+  | `v0.0.7` | `916b5e4` | M6 · 2026-10-02 — adaptive layout, drawer, phone form |
+
+  Annotated, with the message drawn from §6. **Caveat: those seven commits
+  still carry `"version": "0.1.0"` in their `package.json`** — the field only
+  becomes meaningful from the bump below, and fixing it would mean rewriting
+  history.
+- **`package.json` `0.1.0` → `0.0.7`**, matching the last backfilled tag. The
+  current value is `npx node-gtk create` boilerplate: it arrived with the
+  scaffold and no commit touching `package.json` has ever changed it, so
+  nothing has consumed it and no history is lost. `0.0.8` is the next stage.
+- **`CHANGELOG.md`**, Keep a Changelog: `[Unreleased]` on top, then `0.0.7`
+  … `0.0.1` descending, seeded from §6's descriptions. Entries land under
+  `[Unreleased]` *as work happens* — writing it all at tag time from `git
+  log` produces a changelog, not a good one.
+- **Stages are cut when the user calls it**, not automatically at a milestone
+  landing: `npm version 0.0.N --no-git-tag-version` → edit the changelog →
+  commit → `git tag -a v0.0.N -m …` → `git push --follow-tags`.
+- **Milestone numbers never enter a version.** They have been renumbered
+  twice already; versions are a monotonic counter, so a renumber can never
+  demand a version rewrite.
+
+**Landed 2026-10-16:** the seven backfilled tags (`v0.0.1` … `v0.0.7`);
+`package.json` at `0.0.7` with `name: puzzle-timer`, a real `description`
+and `homepage`/`bugs`/`repository`; `CHANGELOG.md`, seeded from §6 and
+opened with `[Unreleased]`; and the About dialog's `website`, `issueUrl`,
+`releaseNotes` + `releaseNotesVersion` and `addAcknowledgementSection()`.
+
+`meta.ts` grew a **second** file dependency — `../../CHANGELOG.md` — because
+the About dialog parses its own release notes from the changelog rather than
+carrying a copy that would drift. The packaged layout must ship that file
+(M16's PKGBUILD copies it), and AGENTS' load-bearing-paths rule went from
+four to five.
+
+**Already done earlier — verified 2026-10-16. This block used to describe all
+of it as future work:**
+
+- *one version, one place*: `src/platform/meta.ts` reads `package.json`, and
+  `main.ts` passes `version: APP_VERSION`. The import-attribute alternative
+  stays ruled out — `resolveJsonModule` is off and `rootDir: "src"` rejects a
+  file outside `src/`.
+- licence enum corrected to `Gtk.License.GPL_3_0` (*or later*), matching
+  `package.json`;
+- `Adw.AboutWindow` → `Adw.AboutDialog`, which is also what Statistics,
+  Preferences and the type picker already use;
+- the AI/LLM disclosure present in **both** places: the README and the About
+  `comments` (the README section has since grown into the full disclosure,
+  and About keeps the one-line version of it).
+
+**Half A complete (2026-10-17).** The user confirmed the What's New page
+renders — version, links, this stage's notes and the "Built with"
+acknowledgement all accepted by node-gtk at runtime — and decided **not to
+publish the developer email**. The About dialog drops its `developers` list
+entirely: `developerName` already credits the author, and the only thing the
+list would add is a contact address. The draft PKGBUILD's `Maintainer` line
+is name-only for the same reason.
+**B — gated on two open decisions**
+
+- **Public name**, cheapest to most irreversible:
+  - **Adopted 2026-10-07: `Puzzle Timer`.** The repo is
+    `github.com/xlucn/puzzle-timer` (SSH: `git@github.com:xlucn/puzzle-timer.git`),
+    which takes the shortlist's preferred option and closes the "final call"
+    §7 was carrying — the runner-up, `Inspection`, is dropped. The *Chinese*
+    name is still open (see below). The shortlist and its evidence stay,
+    because that is what the decision rests on: judge names against the GNOME
+    HIG app-naming rules
+    (<https://developer.gnome.org/hig/guidelines/app-naming.html>):
+    one or two simple nouns, under 15 characters, easy to pronounce, easy to
+    draw as an icon — and avoid puns and inside jokes, made-up words,
+    acronyms, decorative punctuation, and other projects' names.
+    - **`Puzzle Timer`** — 12 chars, two simple nouns (the *Text Editor*
+      pattern), passes every rule, and **nothing on Flathub has the name**.
+      It also fits the cubing community's own `…Timer` convention (csTimer,
+      Twisty Timer, CubeTimer, qubetimer, opentimer), and it is *more*
+      on-domain than *Cube Timer*, because the catalogue is 206 puzzle
+      types — pyraminx, megaminx, skewb, clock, square-1 — not just cubes.
+      One caveat to design around: "puzzle" reads as jigsaw to outsiders,
+      so the icon must be a cube and the AppStream summary must say
+      speedcubing.
+    - **`Inspection`** — 10 chars, the official WCA term for the 15 s,
+      free on Flathub, and the *Celluloid* school of name. Held back
+      because it is a **common word in development tooling**: GHex
+      ("Inspect and edit binary files"), Sonar ("Inspect and debug
+      webhooks"), Color Profile Viewer, DevTools inspectors — easy to
+      confuse with unrelated apps. Good name, weaker identity.
+    - Discarded while searching: **`Cube Timer`** (two Flathub apps
+      already — `io.github.vallabhvidy.CubeTimer`, GTK4/libadwaita,
+      "inspired by cstimer.net", and `xyz.aguno.CubeTimer`);
+      **`Scramble`** (`io.github.tobagin.scramble`, a verified Flathub app
+      on our own stack — Vala/GTK4/libadwaita, GPL-3.0-or-later);
+      **`Scrambled`** (free, but a participle rather than a simple noun,
+      and it reads as eggs); **`Twenty`**, **`Trim`**, **`Stickerless`**
+      (puns or insider vocabulary); **`gtkimer`**, **`Kubo`** (made-up
+      words).
+  - **The Chinese name is chosen freely, never translated** (user call,
+    2026-10-05). Literal translation is what makes bilingual names fail:
+    Inspection → 检查 (bureaucratic), Scrambled → 打乱的 (an accident),
+    Trim → 修剪 (pruning), Stickerless → 无贴纸. Ship a *pair* the way
+    WeChat/微信 does — the Latin brand plus a Chinese name picked as a
+    Chinese name — rendered through `t('app.name')`, `.desktop`
+    `Name[zh_CN]=`, and AppStream `xml:lang`. Candidates offered: 屏息
+    (hold your breath) and 谜面 (the surface of a riddle) for the
+    shortlisted English names, plus 蓄势, 玄机, 错落, 未解, 分秒, 还原.
+    **Deferred (user call, 2026-10-18): no Chinese name for now.** M13
+    therefore ships `Puzzle Timer` alone, with no `Name[zh_CN]=` — and
+    nothing else waits on it, because M9 owns `t('app.name')` and can add a
+    name later without a migration.
+  - **`APP_NAME` — landed 2026-10-17**: `'csTimer GTK'` → `'Puzzle Timer'`
+    (display only: window title, menus, sidebar, About). The rename carried
+    `tools/` with it, because `xtest.py` and `timer_walk.py` match the
+    window **by title**. Under M9 it becomes `t('app.name')` either way.
+  - `package.json.name` — free, and should become `puzzle-timer` to match the
+    repo. The file also still lacks a `repository` field and still carries the
+    scaffold's placeholder `description`, both of which the repo now makes
+    easy to fill in.
+  - **App id — settled 2026-10-19, corrected 2026-11-16.**
+    `'com.oliver.cstimergtk'` → `'io.github.xlucn.PuzzleTimer'`, the
+    `io.github.<owner>.<App>` convention for a project with no domain of its
+    own, which the Flathub app ids cited above already follow. It is the
+    GApplication id, and it is **not** the About `applicationIcon` or the icon
+    name — both are `puzzle-timer`. **The original note called it the
+    `WM_CLASS` and kept the `.desktop` filename as `puzzle-timer.desktop`;
+    both were wrong**, and the first install showed it: the window exports
+    `_GTK_APPLICATION_ID=io.github.xlucn.PuzzleTimer` (measured with `xprop`
+    on the installed binary) and the Wayland app id is the same, while
+    `WM_CLASS` is the binary name `puzzle-timer`. A shell pairs a window with
+    the `.desktop` file **of the application id**, so the entry is now
+    `io.github.xlucn.PuzzleTimer.desktop`; `StartupWMClass=puzzle-timer`
+    covers X11 taskbars that match by class instead. `Icon=` still says
+    `puzzle-timer`, which is what the theme lookup uses either way.
+  - **XDG data dir — renamed once, before publishing.** `APP_DIR` is
+    `'puzzle-timer'` and the sessions live in `~/.local/share/puzzle-timer`.
+    There is no migration code because nothing has ever been installed from
+    this project; the old directory was moved by hand
+    (`mv ~/.local/share/cstimer-gtk ~/.local/share/puzzle-timer`). The rule
+    holds from here: renaming again would silently repoint at an empty
+    directory, so it would need a one-time migration that renames the old
+    directory when the new one is absent.
+- **Icon.** *(Designed by the author, hand-drawn in Inkscape against the HIG
+  template; landed 2026-10-22. Supersedes the generated PLL Ga cube and its
+  brief; no generator is kept.)*
+  - **In the repo:** `data/icons/hicolor/scalable/apps/io.github.xlucn.PuzzleTimer.svg`
+    and `.../symbolic/apps/io.github.xlucn.PuzzleTimer-symbolic.svg`, both
+    generated by App Icon Preview from the hand-drawn source
+    `data/io.github.xlucn.PuzzleTimer-project.svg` (Inkscape, 192 × 152 HIG
+    template; not installed, because `data/meson.build` installs all of
+    `data/icons/`). Export to `data/icons` and never hand-edit the exports.
+    The scalable file is a
+    128 × 128 canvas with the artwork in a 104 × 104 box at `+12 +12` — the
+    HIG margins, measured off a trimmed render. The baseline-alignment item
+    that stayed open under the old icon is therefore closed by construction,
+    not by eye.
+  - **What it draws:** a 3 × 3 grid of rounded tiles in the Adwaita palette,
+    with a stopwatch over the bottom-right. The previous brief ruled out a
+    timer element to protect the silhouette; the author's own drawing
+    overrides that, and the symbolic variant carries the shape at 16 px
+    rather than depending on the full-colour file. **Refreshed 2026-12-11**
+    with a larger clock face and a thicker ring, then **again on 2026-12-14**
+    with the clock made circular and moved slightly up, same tile artwork.
+    Each time the hicolor rasters (16–256 px), the header icon list and the
+    Windows `packaging/windows/puzzle-timer.ico` were regenerated from the
+    export.
+  - **Icon name is the app id (since 2026-11-19)**: `Icon=`, both SVGs, the
+    About dialog's `application_icon` and the window all carry
+    `io.github.xlucn.PuzzleTimer`. The shorter `puzzle-timer` name survived
+    until Flatpak forced the GNOME convention: the exporter only copies an
+    icon out of `/app/share/icons` when the file is named after the
+    application id, and warned `Icon referenced in desktop file but not
+    exported` for the short one, which is a generic icon in the sandbox
+    launcher.
+  - **The theme search path is the parent of `hicolor`, not `hicolor`
+    itself** — `addSearchPath` holds *theme directories*, and pointing it at
+    `hicolor` finds nothing (measured). `tools/icon_probe.mjs` checks both
+    icons headlessly: `ALL PASS`.
+  - **The generator is gone.** `tools/icon/ga-icon.mjs` rotated stickers in
+    3D from solved so the picture could not disagree with the algebra; with
+    the artwork drawn by hand it had no source to be, and nothing in `src/`
+    imported it. The `tools/icon/` directory went with it.
+  - **Plumbing — landed 2026-10-17:** the SVGs under `data/icons/hicolor`,
+    `Gtk.IconTheme.addSearchPath()` into the repo (a source checkout has no
+    install prefix to drop hicolor icons into), `data/puzzle-timer.desktop`
+    with `Icon=puzzle-timer` (the entry and the icon were renamed to the
+    application id on 2026-11-16 and 2026-11-19 respectively — see the
+    app-id note above), and the About dialog's `applicationIcon`
+    pointing at that name rather than `APP_ID`. AppStream `metainfo.xml`
+    belongs to packaging, which stays out of scope.
+
+**Release checklist**
+
+1. `npm run typecheck`, `npm test`, and the three probes
+   (`scramble_probe`, `prefs_probe`, `breakpoint_probe`) all green.
+2. README screenshots, taken by the user — AGENTS.md: the agent does not
+   take screenshots; the nested-display recipe is in `tools/README.md`.
+3. Version bumped, CHANGELOG section written, `git tag vX.Y.Z`.
+4. `LICENSE`, README and About all read **GPL-3.0-or-later**.
+5. Grep the tree for absolute paths, hostnames and anything else that is
+   yours rather than the project's.
+6. Confirm `.gitignore` keeps `node_modules/` (and the generated
+   `node_modules/.node-gtk-types/`) out of the tag.
+
+**Checkpoint for the user:** clone into a clean directory, read the README
+as someone who has never seen the app, then run it and open About — name,
+version, licence and credits should all be right, and the disclosure should
+read the way you want it to.
+
+
+
+### M14 — landed 2026-10-23 (touch input, and the narrow-window leftovers)
+
+Both halves landed. Touch mirrors the keyboard exactly (decision 15): one
+state machine, one deletion path, one undo. The 360×360 question had a real
+answer — the picture *did* sit on the digits below 640 px wide — and the fix
+is a tier rule, not a nudge. Evidence below; `tools/xtest.py` gained
+`down`/`up`/`drag` for holds and drags. Two gestures were tried and then
+dropped — a left-swipe delete and a long-press selection mode, both for
+having no visible affordance (A — touch).
+
+Desktop-verifiable with the harness that already exists — no touch device
+needed (testing note below). The governing decision is 15: touch mirrors the
+keyboard rather than becoming a second input model.
+
+**A — touch**
+
+- **The main content view.** `Gtk.GestureClick` on the box under the header
+  and selector bar — the scramble panel and timer together, not the readout
+  alone: press → `timer.keyDown(START_KEY, nowMs())`, release →
+  `timer.keyUp(START_KEY, nowMs())` — the exact string `keyId()` produces
+  for Space, so `core/timer.ts` is untouched. The decorative diagram is
+  `canTarget: false`, so a press over it reaches the content below instead
+  of stopping at the picture. Mirror the keyboard path's two guards: a
+  focused text entry owns the press (the check `key-pressed` already makes),
+  and a press while `state === 'running'` stops the solve ahead of everything
+  else (the `wasRunning` branch).
+- **Mouse gets it too.** `GestureClick` reports pointer and touch alike, so
+  click-and-hold anywhere in the main content starts a solve where only
+  Space used to. Decision 15 says that is wanted — the changelog says so
+  rather than letting it arrive as a surprise.
+- **Inspection has no way out without a keyboard.** Escape is the only
+  cancel for the 15 s countdown and there is no button. Add a button that
+  exists *only* while inspecting and calls `timer.keyDown('escape',
+  nowMs())`. It sits at the right end of the header at every width — the
+  bottom bar belongs to the scramble controls, and Cancel must stay
+  reachable when the timer has cleared everything else. An overlay is still
+  wrong: it would cover the readout.
+- **The timer takes the view.** While inspecting or solving, the scramble
+  panel, its diagram, the hint/averages and the bottom bar hide; the header
+  stays, carrying Cancel. The hold between an inspection and its solve stays
+  in the clear view, so the scramble does not flash back for the length of
+  that press.
+- **The solve list** (`timesList.ts`):
+  - **Touch multi-select: tried, dropped (2026-10-23).** A long-press →
+    tap-toggle mode came first; a Select button → tap-toggle mode replaced
+    it. Both worked, but each cost a view-level gesture, a `pick`/`rowOf`
+    row map and a press-time selection snapshot for a case a phone rarely
+    needs. The list now keeps GTK's Ctrl/Shift-click highlight and no touch
+    gesture of its own; single-row deletion keeps its footer touch path.
+  - **Left swipe → delete: tried, dropped (2026-10-23).** The gesture worked
+    (it claimed the sequence once clearly horizontal, then needed ≥64 px at
+    ≥300 px/s), but a solve row showed nothing to suggest a swipe existed —
+    deletion looked like it had quietly disappeared rather than moved. It
+    stays on the footer's Delete button, with the existing `remove()` →
+    undo toast → `restore()` path. The probe that compared the swipe with
+    the scroller's pan went with it.
+- **Probe the risk before writing UI.** Gesture competition: a `ColumnView`
+  already owns click/selection gestures, and GTK gesture groups make a
+  losing gesture *fail* rather than let both fire. A `tools/*_probe` first.
+- **Testing note:** XTEST already supplies this — button-down, sleep,
+  button-up is a long-press; button-down plus motion is a drag. No touch
+  device, no portal, no screenshots. AGENTS.md's keybindings rule is about
+  *driving* the app and keeps standing; it never said what input the app may
+  accept.
+- **Audit: every action needs a touch path.** Almost all have one already
+  (footer Edit/Delete, every menu, the header toggles). The gaps:
+  `Ctrl+1/2/3` grading has no button — it stays reachable through Edit →
+  the penalty group (radios until 2026-10-10, now an `Adw.ToggleGroup` in an
+  `Adw.ActionRow`), which is enough — and Escape's jobs: closing dialogs
+  and the drawer both have visible equivalents already, inspection did not;
+  it has the header's cancel button now.
+
+**Probe results (2026-10-23, for the dropped gesture design).**
+
+- **Gesture competition — both fire.** A view-level `Gtk.GestureClick` and
+  `Gtk.GestureLongPress` on a `Gtk.ColumnView` run alongside the view's own
+  selection gesture; the selection is not denied, so no gesture group or
+  claim dance is needed for press/release.
+- **Row lookup by identity works.** `view.pick()` returns the label, the
+  `GtkColumnViewCellWidget`, or the row widget depending on where the point
+  falls, and node-gtk hands back the *same JS wrapper* for the same GObject.
+  `rowOf` therefore maps all three (label, cell, row) to a position; an
+  identity map is enough and `pick` never needs a coordinate→row formula.
+- **GTK's click wins the ordering.** The selection change from the view's own
+  gesture lands *before* our `released` handler, so a tap toggle is rebuilt
+  from a selection snapshot taken at press — otherwise the tap would first
+  collapse the multi-selection and then toggle nothing.
+- **Swipe vs. scroll (measured, then dropped).** The swipe claimed the
+  sequence once the drag was clearly horizontal (`maxDx > 24 && maxDx >
+  maxDy * 2`); a delete then needed ≥64 px of travel, `|vx| ≥ 300` and
+  `|vx| ≥ 2|vy|`, leftward only. Mouse drags do not scroll, so the mouse
+  run could not reproduce the touch race — it proved the claim ordering and
+  the thresholds, not the end-to-end gesture. No row advertised any of it,
+  which is why the feature went.
+- **node-gtk shape to remember:** GTK's long-press delay is its 500 ms
+  default.
+
+**B — the narrow window's diagram**
+
+- **360×360 overlap — re-measure before fixing anything (2026-10-06).** The
+  old explanation died with the nudge: `timerMargins`, `NUDGE_SLACK` and
+  `phoneFormFor` were deleted on 2026-10-05, so the timer is now **centred at
+  all times** and nothing steps aside for the picture. What the source still
+  says: at the floor `scrambleMaxHeight` is **100** (h ≤ `shortMax` 620) while
+  `diagramMaxHeight` stays **150** (`roomy` is false, so it never steps down),
+  and the picture is a `Gtk.Overlay` child anchored bottom-right with 16 px
+  margins — overlay children are not counted in the parent's size request, so
+  where it lands relative to the timer is decided by GTK's allocation, not by
+  anything readable off the source. §7's "still overlaps the timer" was
+  measured **while the nudge existed**, and lifting the timer was what put it
+  in the picture's way — so dropping the nudge may already have fixed it.
+  `[layout] diagram WxH` logs size, not position, so this needs one real look
+  at the floor before any work is scheduled: it may be a non-issue. **If** it
+  still collides, the fix belongs in the tier (the smallest tier sheds or
+  shrinks the diagram) and, per decision 14, must arrive **through
+  `layoutFor()`**, never as a constant in `src/ui/` — and it has to compose
+  with M7's `diagramScale`, so do it *after* M7.
+  **Measured 2026-10-23 — it still collided, and the tier now sheds it.**
+  `[layout] diagram` was extended to print position, not just size, and the
+  grid walk (3x3 picture, drawn ~200×150) gave: overlap at **360×294, 360×360,
+  540×360 and 600×360** (at 600 the timer's right edge reaches 389 against
+  the picture's left edge at 383), clear at **640×294** (~15 px) and
+  **650×360** (~20 px). Tall windows never collided — 360×640 clears
+  vertically (picture bottom 578, timer bottom 379), and 800×540, 900×540 and
+  1600×500 clear. So the rule is the conjunction, not height alone:
+  **`h ≤ shortMax` *and* `w < 640` → `diagramMaxWidth`/`Height` = 0**, with
+  `diagramShedMax: 640` beside `shortMax` in `BREAKPOINTS`. A non-positive cap
+  makes `svgPaintable()` return null, so the `Gtk.Picture` is hidden rather
+  than drawing the 1×1 speck the old `Math.max(1, …)` would have produced;
+  the picture is an overlay child, so hiding it costs the layout nothing.
+  Compose-with-M7 is trivial and deliberate: `diagramScale` multiplies the
+  caps, and `0 × scale = 0`. Unit cases: the four overlapping sizes → 0×0,
+  650×360 → 440×150, 800×540 and 1600×500 unchanged. Verified in the app at
+  360×294, 360×360, 540×360 and 600×360 (`diagram none`), and at 640×294,
+  650×360, 360×640, 800×540 and 1600×500 (`clear`, logged with position).
+  **Decision 16 replaced the 640 px shed threshold**: the picture sheds when
+  `h ≤ shortMax` and `w ≤ selectorRowMax` (540), so 600×360 keeps it now — with
+  a 120×108 box (`0.2 × 600` by `0.3 × 360`) against the ~200×150 picture that
+  collided there. Not re-measured visually; the two threshold cases
+  (600×360 keeps, 540×360 sheds) are unit-tested.
+- **Re-check the startup-only `AdwToastOverlay exceeds …` warning.** Its
+  stated cause (a first frame measuring the selectors before any tier ran)
+  went away with `headerSlack` on 2026-10-04 — so either it is gone and the
+  note closes, or it is something else and now has a name.
+  *(Closed 2026-10-15: it has a name — the content-min-vs-floor family in
+  §7 — and the floor run boots clean: zero warnings from start through
+  four resizes.)*
+- **Dialog audit at the floor, both orientations:** Statistics, the type
+  picker, the keyboard reference, rename/delete, and the edit dialog at
+  **360×640** (portrait phone) and **640×294** (landscape phone — tier B
+  drawer, timer `s`, `scrambleMaxHeight` 100).
+  *(Done 2026-10-23: all five opened/closed at both sizes with zero
+  allocation or minimum-size warnings. One transient remains outside that
+  audit: dragging the window across the type picker's 540 breakpoint in a
+  single resize with the dialog **already open** logs five negative
+  `GtkRevealer`/`GtkBox` allocations in one frame — GTK's
+  `NavigationSplitView` collapsing while the dialog is re-clamped, which
+  opening the dialog at either floor size does not produce. No app code owns
+  that frame; recorded rather than papered over.)*
+
+**Checkpoint for the user:** click-and-hold anywhere in the main content and
+release to start, with no keyboard anywhere near it; cancel an inspection
+with the Cancel button at the header's end at any window width; while the
+inspection runs and the solve is timed, the scramble, hints, averages and
+bottom bar should be gone, leaving the digits and header; and resize to the
+360×294 floor — the diagram should be gone and the digits clear.
+
+### M7 — landed 2026-10-28 (size preferences)
+
+Small and self-contained — deliberately the first thing scheduled (user call,
+2026-10-05). Decisions: three scales, applied by the tier (decision 14).
+
+- **Fields** — three multipliers on `Preferences`, default `1`, each clamped
+  in `normalizePreferences` with a test alongside it: `timerScale` (the
+  readout, base 72/96/128 px per tier), `scrambleScale` (the scramble text,
+  base 18 px), `diagramScale` (the picture, tier caps 440×150 → 560×190).
+  Range 0.75–1.5 (the diagram 0.5–1.5), step 0.05, shown as `Adw.SpinRow`s in
+  a new **Sizes** group on the Appearance page — the same row pattern as
+  Hold time.
+- **Plumbing** — the scales are `layoutFor()`'s fourth argument and are
+  applied to the **finished** tier, after every band, ratio and placement has
+  been decided: `timerPx` = base × scale, `scramblePx` = 18 × scale,
+  `scrambleChars` = base ÷ scale (a bigger font fits fewer characters in the
+  same width), `scrambleMaxHeight` × scale, `diagramMax*` × scale. The bases
+  (72/96/128 and 18) moved into `layout.ts` (`TIMER_PX`, `SCRAMBLE_PX`), so
+  the UI is handed every px it shows and holds none of its own.
+- **CSS** — no style class can carry a user multiplier, so `.size-s/m/l` is
+  gone: `src/ui/fontSize.ts` owns one inline sheet per dynamic selector and
+  removes the previous one *after* the new one is installed. A measuring
+  probe (96 → 144 → 12 → 96 px) lands exactly on every size; GTK recomputes
+  style on the next frame, so a preference change is one frame behind, never
+  wrong, and no frame is painted at a size nobody asked for.
+- **Caps unified** — `scramblePanel.ts` keeps no size of its own: its caps
+  start at `UNSET` (-1) and the first layout pass fills them from the layout,
+  which removed the duplicated `IMAGE_MAX_*` and `TEXT_MAX_*` as well.
+- **What still holds** — at default scale the floor reports `360x294` with
+  the readout at 72 px and no app warnings. A user scale is honest about the
+  room it needs instead: at 1.5 the content's minimum at the floor asks for
+  324 px, and libadwaita warns when a window is forced below it — the
+  documented rule that a content minimum can only *add* to the window's
+  request. The drawer at ≤800 and the selector row at ≤540 are untouched:
+  the scales never reach a band.
+- **Follow-up (decision 16, 2026-10-29)** — the 72/96/128 ladder and
+  `TIMER_PX` are gone. The readout comes from `READOUT` (96 px at 900 wide,
+  `×0.55` growth, capped by the window's height, floor 72), the scramble text
+  is a share of that readout (18/96, so 18 px at 900 and ~40 px on a 4K
+  window), floored at 18 px so a narrow window keeps the size it had before
+  the curve, and the scramble slot
+  and the diagram box from the `SCRAMBLE_SLOT` / `DIAGRAM` shares of the
+  window. The three scales ride on top unchanged (`timerPx` = curve × scale,
+  `scrambleChars` = base ÷ scale, …), and the checks above still hold: the
+  floor reports `360x294` with the readout at 72 px, no app warnings, and no
+  band moves with a scale. The diagram's cap is now a size request on its box
+  rather than a rewritten SVG viewport, so a resize re-parses no picture.
+
+**Checkpoint for the user:** at default scale, the floor still reports
+`360x294` with no app warnings; then push each scale to an end and confirm at
+900×540 that the digits read the size asked for and the diagram still clears
+the timer.
+
+### M15 — landed 2026-10-31 (phone runtime — an evaluation, not a port)
+
+A decision gate. Nothing here may change the architecture on its own.
+
+- **The four questions.** Is there an arm64 Node ≥ 20.6 that runs `tsx` +
+  `node-gtk`; does node-gtk's native binding build against the phone's GTK 4
+  / libadwaita typelibs (it ships prebuilds for desktop Node majors only);
+  does audio find a path (`pw-play` → `paplay` → `gst` → `aplay`, all
+  desktop assumptions in `platform/audio.ts`); and how much of `tools/`
+  survives when the target is Wayland with no Xephyr and no XTEST.
+- **Not in scope here:** packaging itself, AppStream metainfo, a Flatpak
+  manifest. Those become a milestone only if this reports yes.
+- **Deliverable:** a written verdict in §6 with a *scoped* packaging
+  milestone attached, or a documented "not viable" that lets the packaging
+  line in §1 stay closed.
+
+#### Verdict — 2026-10-31: viable on aarch64/Wayland
+
+Tested on a **Nura edge** phone (postmarketOS/Alpine, musl, aarch64, kernel
+7.1.3-msm8953) under **Phosh/Phoc**, from the committed tree at
+**`7d9a1a4`** — `v0.2.0` plus the post-tag M7/continuous-size and touch
+commits; the phone's checked source hashes match that tree, not the tag
+itself. Runtime: Node **24.18.1** (ABI 137),
+npm 12.0.2, GTK **4.24.1**, libadwaita **1.10.0**, gobject-introspection 1.86,
+gcc 15.2, Python 3.14, make 4.4.1. The node-gtk binding loads against the
+phone's typelibs and the app runs; gcc/make/Python are present for a source
+build.
+
+- **arm64 Node + `tsx` + `node-gtk`** — yes. The app boots, renders at
+  360×673 in the drawer layout, and runs its scramble worker.
+- **Native binding / typelibs** — yes. The ABI-137 binding present on the
+  phone loads against its typelibs, and `prefs_probe` and `icon_probe` report
+  `ALL PASS`; a clean source build on musl is M17's first open question.
+- **Audio** — yes. `pw-play` and `gst-launch-1.0` are absent; the fallback
+  reaches `paplay`, which plays the generated 8 s/12 s cue WAV with exit 0.
+- **Tools** — `scramble_probe` **206/206** types (slowest megaminx 11.8 s,
+  off the main thread), `npm test` **246/246**, `npm run typecheck` clean.
+  `breakpoint_probe` runs but the compositor clamps every window to 360×673,
+  so its width bands are desktop-only; the touch checks are manual.
+- **Touch** — the user's visual pass on the phone: start/stop, inspection
+  countdown + Cancel, hold-to-start, distraction-free, the left-edge drawer
+  swipe, scramble scroll, session menu/type picker, a 4x4 scramble, the
+  on-screen keyboard, rotation and Preferences all work. The app log has no
+  errors.
+- **One recorded warning** — an earlier run with the OSK open logged
+  `AdwToastOverlay ... requested 532 px, 462 px available`; a toast could not
+  be triggered with the OSK open and no clipping was observed. Treat it as a
+  measurement warning to watch, not a blocker.
+
+**Packaging verdict:** viable. The slice M15 attached to M17 was an
+postmarketOS/Alpine `apk` for aarch64; on 2026-11-18 the user replaced it with
+a Flatpak, so that is what M17 now is. Deb and AppStream publishing stay
+closed; M16's AUR slice is separate and x86_64. M17's block is under Open
+work at the top.
+
+**Checkpoint for the user:** the verdict — delivered 2026-10-31; the touch
+pass above is the confirmation.
+
+### M8 — landed 2026-11-06 (scramble type options)
+
+Added 2026-10-10 — csTimer's per-type scramble options. **Independent of every
+other milestone**: it needs nothing from them and none of them needs it, so it
+can be picked up whenever.
+
+**What csTimer offers** (read out of `src/js/scramble/scramble.js`): the
+options popover beside the type selector holds the **scramble length**
+(`scrLen`, enabled by `scrdata[..][2] > 0` — the same test as our
+`defaultLength > 0`) and the **case filter** (`scrFlt`, checkboxes over
+`getExtra(type, 0)`); the same file registers `scrNeut` (neutral orientation
+`n/1/2/6`), `preScr` (training rotations) and `scrFast` (aliases `444wca` →
+`444m`). There is **no `scrLen` property** in that registration list — the
+length is re-read from the type's `scrdata` entry whenever the type changes
+and is never saved.
+
+**What `cstimer_module` can reach.** `getScramble` forwards every argument
+verbatim — `scramblers[type].apply(scramblers[type], arguments)` — so the
+callback is csTimer's own `(type, len, state, neutLevel)`:
+
+- ✅ **length / count** — measured on this machine: `getScramble('r3ni', 2)`
+  returns two numbered scrambles (`1)` `2)`) and `3` returns three, so for
+  MBLD `len` *is* the number of scrambles; `getScramble('333o', 10)` returns
+  ten moves (25 → 25), so for random-move types it is the move count. Our
+  pipeline already carries it end to end — `main.ts` → `scrambleLength(type)`
+  → `service.scramble(type, length)` → `protocol { length }` → the worker.
+  **Only the control is missing, not a single wire.**
+- ◑ **neutral orientation** — the 4th argument, and only partial-solve
+  scramblers read it. Measured 2026-11-03 on one seed with `n`/`1`/`2`/`6`:
+  `444ctud` and `444l8e` change, while `333`, `444wca`, `444bld`, `444edo`
+  and `444cto` return identical scrambles. csTimer passes `~~scrNeut`, so the
+  values are numbers. A control would do nothing on nearly every type —
+  decide at kickoff whether it is worth having at all.
+- ✅ **pre-scramble** and the **fast alias** — `setGlobal('preScr', …)` is
+  csTimer's own knob: it leaves `getScramble`'s output unchanged (measured
+  2026-11-03, and again 2026-11-05 including the scrambler's third argument)
+  and changes `getImage` of the same scramble, so the module draws the
+  diagram from it and the text is never rewritten. The fast alias is an id
+  map (`444wca` → `444m`, both in the catalogue with `defaultLength: 40`),
+  swapped at generation time.
+- ❌ **case filter — blocked upstream, not a bug.** `getExtra` and
+  `scrMgr.rndState` are bundle-internal; the module exports exactly five
+  functions (`getScrambleTypes`, `getScramble`, `setSeed`, `setGlobal`,
+  `getImage`) and `setGlobal` is just `kernel.setProp`. Doing it properly
+  needs an upstream export, or a faithful re-implementation of the
+  case-filter tables. Recorded here so nobody re-opens it as a defect.
+
+**Design calls (user, 2026-10-10; extended 2026-11-03):**
+
+- **Scope: length/count, pre-scramble and the fast alias** — neutral
+  orientation drops out (2026-11-03: measured to change only `444ctud`/
+  `444l8e`, nothing else), and the case filter stays blocked.
+- **The length resets on type change**, mirroring csTimer exactly: it is
+  re-read from the type's `defaultLength` whenever the type changes and is
+  **not persisted** — so no `Preferences` field and no `SessionEntry` field.
+  Anyone adding one later is working against this call.
+- **The control is one `Adw.SplitButton` in the header, not a picker row**
+  (user call, 2026-11-03): the button half opens the type picker, the arrow
+  half edits the type that is already chosen, so choosing and tuning are two
+  halves of one control. Its popover holds the length row, labelled by what
+  the number counts — `Moves`, `Number of scrambles` for MBLD, `Number of
+  cubes` for the relay. Where the catalogue fixes the length
+  (`defaultLength: 0`) the popover is detached, which libadwaita renders as
+  an insensitive arrow while the picker half stays live — the same effect as
+  csTimer greying its field, without freezing the type button. A separate
+  options button was rejected: it read as a second, unrelated action beside
+  the type, and cost a header slot.
+
+**Where it lives:** the split button joins `scrambleControls`, so the narrow
+layout carries it into the bottom bar with refresh/copy. The length belongs
+to `ScrambleFeed`: the generator takes `(type, length)`, and both a type
+change and a length change discard the visible **and** prefetched scramble,
+or the next solve starts on a scramble generated with the old length.
+
+**Landed 2026-11-03 (first pass: length).** `ScrambleFeed` now carries the
+length the way it carries the type: the generator takes `(type, length)`,
+`setType(type, length)` and `setLength(n)` restart on the existing sequence
+stamp, so a late result for the old pair is dropped rather than shown.
+`src/ui/scrambleOptions.ts` owns the popover and its rows,
+`src/ui/scrambleTypeControl.ts` the split button, and `main.ts` passes
+`scrambleLength(type)` on every type change — that is the reset, and the
+reason nothing is persisted. Measurements: the split button is 59 px wide
+against 74 for the old type + options pair (34 + 34 + 6 spacing), so the
+header's minimum shrank; `tools/scramble_control_probe.mjs` checks both
+halves, the per-type row, the single-callback edit, rounding, and the
+detach/re-attach of the popover around a fixed-length type (24 checks);
+`npm test` is 257. Live on Xephyr: `r3ni` at 5 → spin 3 → three numbered
+scrambles (5 × 117 words → 3 × 68), one `gdk_frame_timings_submitted` warning
+on the spin commit, the same one the popover shows in the probe.
+
+**Pre-scramble (2026-11-05, user call): the module does it.** It is a
+**global preference** (`Preferences.preScramble`, an entry row on the
+Scramble page of the Preferences dialog), not a popover row and not
+per-type: `main.ts` hands it to the worker with every request, and the
+worker sets it as csTimer's own `preScr` global (`cstimer.setGlobal`) before
+generating. The module then draws the diagram from that setup, so there is
+**no text prefixing anywhere** — the scramble text stays the bare scramble.
+
+Measured, and the reason for this split: `setGlobal('preScr', 'y')` changes
+`getImage(scramble, type)` for the same scramble (3x3 and 4x4, SVG content
+differs), while `getScramble` ignores the setting and also ignores the
+scrambler's third argument (`getScramble('333', 0, true)`), so the module
+cannot put the setup into the text even if asked.
+`tools/prescr_probe.mjs` holds the one-scramble-two-diagrams experiment.
+
+**Fast 4x4 (2026-11-05).** A `Fast scramble` switch in the type control's
+popover, shown only where `fastScrambleType()` has an answer — today just
+`444wca` → `444m`. It swaps the id in the generator only, so the chosen type
+stays what the session and the header show, and both scrambles are 40 moves.
+Session-only, like the length. Neutral orientation stays out (finding above).
+
+**Checkpoint for the user:** pick `WCA > 3x3 mbld`, set the count to 3 and
+get exactly three numbered scrambles; switch to `3x3x3` and watch the arrow
+grey out while the type button still opens the picker (`333` has
+`defaultLength: 0`). Then put `y` in Preferences → Scramble → Pre-scramble
+and watch the diagram turn with the scramble on screen, text unchanged.
+
+### M9 — landed 2026-11-06 (i18n)
+
+Order settled 2026-10-05: i18n goes **before every string-heavy feature**
+(M10 and M11), so those are written translated instead of swept afterwards.
+M8 (scramble options) sits *ahead* of it — pulled forward 2026-10-10 — so
+its handful of new labels are swept by this milestone rather than born
+translated. That is deliberate: M8 is small enough that sweeping it costs
+nothing, and waiting behind i18n would have delayed it for no gain.
+
+- **Runtime** — `src/core/i18n.ts` (pure: no `gi:*`, no Node): `setLocale(tag)`,
+  `t(key, params?)`, plurals via `Intl.PluralRules`, `formatCount()` and
+  `formatDate()` wrappers. A module-level locale, not a translator object
+  passed to every widget factory (decision 11).
+- **Catalogs** — `src/locales/en.ts` (`as const`, source of truth) and
+  `src/locales/zh-CN.ts` typed `Record<keyof typeof en, Message>` so the
+  compiler lists every missing translation. Key style: dotted by area
+  (`menu.*`, `prefs.*`, `stats.*`, `transfer.*`).
+- **Preference** — `language: 'system' | 'en' | 'zh-CN'` on `Preferences`,
+  validated in `normalizePreferences` with a test; default `system`, resolved
+  once in `main.ts` (before anything builds UI) and passed to `setLocale`.
+  Changing it → "restart to apply" toast.
+- **Sweep** — every literal in `src/ui/*`, plus `src/main.ts`'s menus,
+  toasts and tooltips, plus `src/ui/shortcuts.ts`. Scramble *group* names
+  (44) get translated; the 209 type names stay English for now.
+- **Timestamps stay as they are** — `formatTimestamp`/`formatFullTimestamp`
+  are deliberately compact and numeric (already locale-neutral, and the list
+  column is narrow); `Intl.DateTimeFormat` is used for the new PB-history
+  dates in M11, where there is room.
+- **Stock strings (probed 2026-11-06)** — node-gtk itself never calls
+  `setlocale`/`bindtextdomain` (grepped, no matches), but GTK's own
+  `gtk_init` does call `setlocale`; under `LANG=zh_CN.UTF-8`,
+  `g_dgettext("gtk40", "Close")` answers 关闭. GTK's and libadwaita's own
+  labels therefore localise when the desktop has their translations; our
+  catalogs cover every app-owned string either way.
+
+**Landed 2026-11-06.** `src/core/i18n.ts` carries the module-level locale,
+`t(key, params?)`, `Intl.PluralRules` selection and `formatCount`/`formatDate`;
+`src/locales/en.ts` is the source of truth and `zh-CN.ts` is a
+`Record<MessageKey, Message>`, with `npm test` at 267. `Preferences.language`
+(`system | en | zh-CN`) is validated per field and resolved once in `main.ts`
+before the window exists; changing it toasts a restart reminder. Every literal
+in `src/ui/*`, `src/main.ts`'s menus/toasts/tooltips and the shortcuts dialog
+now goes through `t()`; the 44 scramble *group* names and the four picker
+sections are translated, the ~209 type names stay English.
+`tools/i18n_probe.mjs` builds the timer, Preferences and the shortcuts dialog
+under `zh-CN` and reads the labels back from the widget tree.
+
+**Migrated to gettext 2026-11-15.** The typed Rust catalogs were correct for
+two languages and wrong for the third: adding one meant porting the whole
+table, and `one`/`other` was all any plural could be. `src/locales/en.rs` is
+now the msgid table, `po/zh_CN.po` carries the Chinese, and the `.po`
+header's `Plural-Forms` picks the form — so Polish or Russian would be a
+`.po`, not a `match`. `tests/i18n_catalogs.rs` replaces the compiler's
+exhaustiveness check: every key translated, no placeholder lost, template in
+step with `en.rs`. `cargo run --bin i18n_pot` writes
+`po/puzzle-timer.pot`; `msgmerge` folds it into each translation. Costs: one
+build prerequisite (`msgfmt`), one new module (`src/platform/i18n.rs`, which
+owns `setlocale`/`bindtextdomain`/`LANGUAGE` so `core/` stays pure), and the
+loss of per-key translations for identical English — `Sessions`, `Moves`
+and `{count} solve` each folded to the one reading that fits both uses.
+
+**Checkpoint for the user:** switch Language to 中文, restart, read back the
+sidebar app menu, the app-functions menu, Preferences and Statistics.
+
+### M10 — landed 2026-11-06 (csTimer import/export)
+
+- **Codec** — `src/core/csTimerFormat.ts`: `parse(text) → { sessions, warnings }`
+  and `format(sessions) → text`, following §5's format table exactly.
+  Round-trip tests are the point of the file.
+- **Import mapping** — penalty `0/2000/−1 → absent/'plus2'/'dnf'`;
+  `date × 1000`; the session's `scrType` applied to every solve (validated
+  against the catalogue, else the default); names truncated to 40 and deduped
+  by `SessionLibrary`; comments truncated to 500 (**`MAX_COMMENT_LENGTH`** —
+  a longer one passes our parser but is then rejected by `isSolve` on the
+  next load and would vanish silently); phase splits dropped and counted.
+  Sessions ordered by `rank`, each created via `SessionLibrary.create()` and
+  seeded straight into `Session` + `scheduleSave()`.
+- **Export** — all sessions, `properties = { sessionN, sessionData }`; the
+  save dialog follows immediately (no extra confirmation, decision 12).
+- **UI** — `app.importData` / `app.exportData` on the app-functions menu,
+  `<Ctrl+O>` / `<Ctrl+Shift+S>` (both free as of 2026-10-05; verify with
+  `Gtk.acceleratorParse`), entries in `Adw.ShortcutsDialog`.
+- **Probe first** — `Gtk.FileDialog.open/save` are typed
+  (`node_modules/.node-gtk-types/Gtk-4.0.d.ts:25093`, `open`/`openFinish`,
+  `save`/`saveFinish`) and `AsyncCallEnvironment` looks like exactly the
+  machinery a GIO async callback needs, but no one here has called one.
+  Fallback is `Gtk.FileChooserNative`.
+
+**Landed 2026-11-06.** `src/core/csTimerFormat.ts` parses and writes the
+format above; `src/core/sessionImport.ts` turns parsed sessions into library
+entries, and `SessionLibrary.create` gained a `beforeAnnounce` hook so the
+caller seeds the new `Session` before the list can load an empty file for it.
+Import validates the session type against the catalogue, dedupes names with a
+numeric suffix, truncates comments, counts dropped phase splits and reports
+malformed rows without losing the rest. Rows without a date — csTimer leaves
+the element off older solves — still import, with 0 for the timestamp and a
+blank date. Sessions are created with
+`activate: false` and the import switches once, to the first one, so a
+multi-session file does not queue a scramble for every type it passes
+through. The solve list and stats strip re-render only when the active
+`Session` object changes, not on every library event: rebuilding a 50 000-solve
+list once per created session froze the window for ~9 s on a 15-session
+import, and the same import now takes ~55 ms. Export writes
+`properties = { sessionN, sessionData }` and opens the save dialog directly.
+`src/platform/files.ts` does the async read/write; `main.ts` owns the two
+dialogs, the menu entries and `<Ctrl>O` / `<Ctrl>Shift+S`.
+
+**File dialog probe (2026-11-06).** `tools/file_dialog_probe.mjs` calls the
+real `Gtk.FileDialog`: the async callbacks fire under node-gtk with three
+arguments, and a `Gio.Cancellable` makes `openFinish`/`saveFinish` throw
+"Dismissed by user" / "Cancelled by application" rather than aborting. The
+filter (`patterns: ['*.json', '*.txt']`, because csTimer's own backups
+are `.txt` files of JSON) attaches without trouble. Under Xephyr
+the dialog is portal-backed and does not map in the nested display, so the
+file-picking half is a real-desktop checkpoint; `tools/import_probe.mjs`
+covers the file → sessions → index → files → export path headlessly.
+
+**Checkpoint for the user:** import a csTimer file and watch the sessions
+appear; export it back and open the result in csTimer.
+
+### M11 — landed 2026-11-08 (records and statistics)
+
+- **`core/stats.ts`** — add `ao50`, `ao100`, `ao1000` to `SPECS` (the trim
+  rules stay csTimer's `[1,1]`), spread (σ over finite effective times,
+  best/worst/range — cross-check csTimer's `timestat.js` while implementing),
+  and the incremental sorted window of decision 13.
+- **`core/records.ts`** (new) — `pbHistory(solves, kind)` →
+  `{ value, setAtMs, solveId, heldUntilMs | null }[]`. Strict improvement
+  only; DNF is ∞ so it can never be a record (and an all-DNF session is
+  handled the way `bestWindow` already handles it); a window can improve
+  without a new single, so both are tracked.
+- **`core/activity.ts`** (new) — local-day buckets, current and longest
+  streak, best day, rolling counts. Day boundaries come from `Date` getters
+  (local time, no `gi:`/Node needed).
+- **`ui/statsPanel.ts`** — `Adw.ViewStack` + `Adw.ViewSwitcher` tabs:
+  Summary (today's table), Records, Activity. Charts tab arrives with M12,
+  and the later M12 passes fold the other two tabs away: Records and the
+  overview figures join Summary, the heat map joins Charts.
+- **`ui/statsStrip.ts`** and the list's ao5/ao12 columns are **unchanged** —
+  the new windows are dialog-only.
+
+**Landed 2026-11-08.** `core/stats.ts` carries the three long windows and
+`spread()` (population σ, best/worst/range over finite times — the dialog no
+longer shows it; it stays for the M12 charts); `core/records.ts`
+is the strict-improvement history with `heldDays`/`heldSolves`; `core/activity.ts`
+buckets local days, fills the last 14, and derives both streaks, the rolling
+7/30-day counts and the best day. `ui/statsPanel.ts` puts them in three
+`Adw.ViewStack` tabs — Summary, Records, Activity — with the documented
+`Adw.ViewSwitcher` + `Adw.ViewSwitcherBar` pair, inside an `Adw.ToolbarView`
+so the bar hands its height back to the stack: below the same 450 px
+breakpoint as the table, the header swaps the switcher for an `Adw.WindowTitle`
+and the bar appears at the bottom (node-gtk cannot box the documented
+`title-widget = NULL`, so a real title widget takes its place). Choices worth
+keeping: statistics are **per session** (an "all 3x3" scope would need its own
+naming); the summary is a `Gtk.ColumnView` (a `Gtk.StringList` of row labels,
+with each cell reading its value by position, so no custom GObject subtype);
+total time lives in the overview figures; a current streak counts through
+*yesterday* (the day is not lost until it has fully passed); the overview
+figures and the thirteen-week calendar heat map (so a gap in a streak is
+visible) started as two Activity sections and moved to Summary and Charts with
+M12; the heat map is scaled against the busiest day *inside* its window and leaves future
+days blank, and its cells grow as squares with the card width instead of
+widening the gaps; an undated imported solve is counted separately instead of
+becoming 1970. `tools/stats_probe.mjs` checks the tabs, the summary
+ColumnView, the seven record expanders, the 91-cell heat map and tab switching
+headlessly. The strip and the list's ao5/ao12 columns still know only their own
+two windows.
+
+**Checkpoint for the user:** the Personal bests section dates and "held
+for" figures against what you remember of your own PBs.
+
+### M12 — landed 2026-11-10 (charts)
+
+- **`core/charts.ts`** — `histogram()` counts finite times into csTimer's
+  automatic step ladder (about ten bins), and `trend()` returns single /
+  ao5 / ao12 points normalized to 0…1 plus the value-axis ticks. DNFs are
+  gaps in both.
+- **`ui/charts.ts`** — one `chartFrame()` keeps the y-label rail, grid lines
+  and plot padding aligned. Cairo draws rectangles and paths only; every
+  label is a `Gtk.Label`, including the three-cell x axis and the trend
+  legend. The distribution has no value axis — heights are relative to the
+  busiest bin — and the trend labels whole seconds (one decimal below a
+  second), so the rail stays narrow and the plot takes the rest.
+  `Gtk.DrawingArea.setDrawFunc` and `setSourceRgba`/`stroke`/`fill` were
+  probed under node-gtk before use (rule 6).
+- **The tabs** — **Summary** and **Charts** only. Summary carries the
+  averages table, the overview figures and the PB history (Personal bests);
+  Charts carries the time distribution, time trend and the Recent days heat
+  map.
+- **`tools/stats_probe.mjs`** now checks two tabs, the table, figures and
+  PB history under Summary, the heat map under Charts, both canvas names,
+  and that both canvases get a real allocation after switching to Charts.
+
+**Checkpoint for the user:** open Statistics → Charts on a session with
+solves; the bars should track the spread of times, and the gray/red/blue
+lines the singles, ao5 and ao12 over solve order. Scroll down for the heat
+map, now at the bottom of the same tab.
+
+### M18 — landed 2026-11-14 (Rust port, `v0.4.0`)
+
+Landed as `v0.4.0` on 2026-11-14: every exit criterion below was measured,
+the tag is cut, and `main` carries the Rust app. One post-release fix
+(`b9449f0`) puts touch back in charge of the timer whatever `mouseStart`
+says; the release candidate had tied both to the option.
+
+Opened 2026-11-10 by user call: **the node-gtk/TypeScript stage is temporary;
+the app is ported to Rust in `main`, and the v0.3.0 tree is frozen on branch
+`legacy`.** M18 is a rewrite of the same app, not a feature release: parity is
+the exit condition, and new features wait.
+
+**Why Rust (and why not Vala yet).** `RUST-PORT.md` measured the module
+question: every candidate engine reproduces all 206 scrambles byte-for-byte,
+so the dependency is **embedded, not ported**. Six engines were tested;
+JavaScriptCore 2.54 ships as a system library, needs a ~10-function host shim,
+and keeps the binary small. On the GUI side, `gtk4` 0.11.5 binds up to GTK
+4.24 and `libadwaita` 0.9.2 up to libadwaita 1.9 (the app uses no 1.10-only
+accessor), so the newest widgets the app needs are available. The GTK feature
+floor is 4.22 rather than the crate's newest, because no 4.24-gated symbol is
+used and Ubuntu 26.04 — the CI runner — ships GTK 4.22. Rust also gives
+`cargo test` a clean home for `core/`'s 2,053 test lines and memory safety for
+the callback-heavy UI. Vala is measured in §10 of `RUST-PORT.md` and gets its
+own comparison milestone (M19) rather than a coin flip now.
+
+**Stack:**
+
+| Layer | Choice |
+|---|---|
+| UI | `gtk4` 0.11 (`v4_22`) + `libadwaita` 0.9 (`v1_9`) — crate import names are `gtk4`/`libadwaita` in these versions; 4.22 because no 4.24-gated symbol is used and Ubuntu 26.04 ships 4.22 |
+| scramble engine | JavaScriptCore 6 (`javascriptcoregtk-6.0`), bound with the 8-function FFI proven in `tools/rust-embed/probe-jsc`. **JSC is the default for binary size**; **V8** (`v8` crate) is the alternative when a self-contained engine beats the 139 MiB `webkitgtk-6.0` dependency. Both sit behind `src/scramble/`'s `ScrambleEngine`. |
+| scramble module | vendor `cstimer_module` 0.1.5's bundle; evaluate the shim once per context; never reimplement the maths |
+| core | pure Rust modules, no GTK/JSC/IO; `cargo test` |
+| persistence | `serde_json` + the existing atomic-write rules and XDG paths |
+| CSPRNG | OS entropy (`getrandom` or `/dev/urandom`) |
+| i18n | gettext: English msgids in `src/locales/en.rs`, `po/*.po` catalogs, `msgfmt` at build time |
+| charts | `gtk4::DrawingArea` + `cairo` |
+| audio | spawn the same `pw-play`/`paplay`/gst/`aplay` fallback |
+| build | Cargo; one binary plus `data/` (desktop file and icons); the stylesheet and changelog are embedded |
+
+**Port order** (each step keeps the tree compiling and tested):
+
+1. **Scaffold + engine.** Cargo project, minimal Adw window, vendored bundle,
+   JSC context on one worker thread, seed + `getScramble`/`getImage` over a
+   channel, and a sweep binary that proves `OK=206 images=177 failures=0`.
+2. **Core, in dependency order.** `time`, `timer`, `stats`, `charts`,
+   `records`, `activity`, `session`, `sessionLibrary`, `csTimerFormat`,
+   `sessionImport`, `scrambleTypes`, `scrambleFeed`, `layout`, `i18n`,
+   `preferences` — porting each module's tests with it.
+3. **Platform.** Store (same paths/schema/atomic rename), random, audio, meta
+   (version from `Cargo.toml`, release notes from `CHANGELOG.md`).
+4. **UI shell.** `Adw.OverlaySplitView`, `Adw.Breakpoint`s, the sidebar and
+   header, timer readout, scramble panel, the continuous-size plumbing from
+   `Gdk.Surface::layout`, CSS.
+5. **UI features.** `Gtk.ColumnView` list + factories, editors, session
+   manager (including drag reorder), statistics (Summary + Charts + heat
+   map), preferences, shortcuts, About, import/export file dialogs.
+6. **Parity + cutover.** Probe suite, live keyboard/touch checkpoint, data
+   round-trip against a real `~/.local/share/puzzle-timer` tree, then tag
+   `0.4.0`.
+
+**Hard rules carried into the port:**
+
+- **Data compatibility is not optional.** The Rust app reads the same
+  `sessions/_index.json` and per-session files, with the same schema and
+  quarantine rules; a user must be able to upgrade without losing solves.
+- **A scramble never runs on the main thread**, and **one thread owns the JSC
+  context**; results come back to the UI through a channel + idle, never by
+  touching the context from a second thread.
+- **`core/` stays free of GTK, GLib, JSC and IO**, so its tests run headless
+  exactly like the Vitest suite did.
+- **No bare user-visible literals.** The typed catalogs are ported before the
+  string-heavy UI; `en` remains the source of truth and the compiler must
+  catch a missing key.
+- **Native adaptive widgets, not reimplementations.** `Adw.OverlaySplitView`,
+  `Adw.Dialog`, `Adw.PreferencesDialog`, `Adw.ToastOverlay`,
+  `Adw.StatusPage`, `Adw.ViewSwitcher` + `ViewSwitcherBar`; sizes stay a
+  continuous function of the window.
+- **No feature work disguised as porting.** A missing feature is a parity
+  bug, not an excuse to redesign it; record genuine bugs instead.
+
+**Risks to probe early:**
+
+- libadwaita-rs 0.9.2 stops at `v1_9`; the app uses `Adw.Sidebar` (1.9), not
+  the 1.10-only `prefix`/`suffix`, but re-check every new widget against the
+  crate features.
+- `webkitgtk-6.0` is a 139 MiB installed dependency on a bare system; M16/M17
+  must decide whether that is acceptable or whether V8 static is the better
+  package.
+- `Gtk.ColumnView` factories, drag-and-drop, Cairo draw functions and
+  `Intl`-style date formatting all need a Rust shape; each gets a small probe
+  before the UI around it.
+- The Node probe suite (`.mjs` files) does not run against Rust. Port the
+  behavioural checks to Rust probe binaries under `tools/`; keep the
+  checkpoints, not the implementation.
+
+**Landed (2026-11-11 → 2026-11-12):** `main` is the Rust crate. All fourteen
+`core/` modules are ported with their tests (327 tests), `platform/` holds the
+store, entropy, audio, metadata and transfer, and `scramble/` runs the bundle
+on its own thread behind `ScrambleEngine`. The UI is the real shell: sidebar,
+`Gtk.ColumnView` list with undoable delete, timer over the core state machine,
+scramble panel with the diagram, the type picker and its options, statistics
+(Summary + Charts + heat map), preferences, shortcuts, the session manager
+with drag reorder, and csTimer import/export.
+
+Three parity checks are green as of 2026-11-12:
+
+- `cargo run --release --bin scramble_sweep -- --dump | md5sum` gives
+  `7750f9e8e1eaf18540c43a8ec7f6d574`, the Node reference's hash — the port's
+  own bridge reproduces seed parity, not just the probes.
+- A copy of a real `~/.local/share/puzzle-timer` tree (18 index entries, 15
+  session files) loads, runs and quits byte-identical; deleting `_index.json`
+  makes the app rebuild and write it back once.
+- Keyboard checkpoints under Xephyr: a space-hold solve records with its
+  scramble, and Ctrl+N/S/M/E/T/,/?/O/Shift+S and F2 all reach their dialogs.
+
+**Parity audit (2026-11-13 → 14):** every file in `legacy:src/ui/` was read
+beside its `src/ui/` counterpart, one at a time, plus the pieces of `main.ts`
+that build the shell. "Green" had only meant *the feature exists*; the audit
+asked whether it is the same widget doing the same thing. It mostly was — the
+scramble panel's ghost/pending/error rule, the options popover, the statistics
+page and its charts, the time formatter and the font-size provider already
+matched line for line — but eleven differences were real, and each is now a
+commit rather than a note (two more came out of the live checkpoint run, at
+the end of the list):
+
+- the window used the *measured* content width on its first pass, so the timer
+  opened at the small size until the first resize (`ff9f2d5`), and the frame
+  clock ran whether or not anything was moving (`ff9f2d5`);
+- renaming a session and creating one had two different prompts; they are the
+  same dialog with the same validation (`db64eb9`);
+- the session manager did not follow a switch made in the sidebar (`4253b2b`),
+  and the shortcut list was grouped by module instead of by the original's
+  order (`ce0953b`);
+- the solve editor opened on Cancel's neighbour at 440 px with no suggested
+  action and stripped the catalogs' Alt+O/2/D mnemonics (`a0be680`);
+- one generic toast stood in for the three store notices, and a session file
+  that failed on first touch — not at startup — said nothing (`baa8352`);
+- the main menu had three sections, no Statistics, an unnamed About and a
+  static Fullscreen label (`f1a4438`);
+- the readout asked to expand past its text and scored the inspection
+  countdown on one state too many (`c38160f`);
+- the type picker was one flat searchable list rather than the original's
+  two-level `Adw.NavigationSplitView` + `Adw.Sidebar` with its 540 px
+  collapse (`40b75cb`);
+- a stored type id the catalogue does not know was adopted anyway (`ddceb71`);
+- the length spinner stepped by ten on PageUp/PageDown (`9fefe4d`);
+- recording a solve never reached disk until the window closed: the store
+  queued the bytes and nothing armed its debounce clock (`6b39bf7`);
+- a rewritten file had its keys sorted and its whole numbers printed `…​.0`,
+  which is not the shape v0.3.0 wrote (`1c9cc83`).
+
+Nothing from the audit is left open. The legacy `src/core/` list differs only
+by `calendar.rs` (the GLib date formatter's month names, which `platform/date`
+owns) and by tests moving next to their modules.
+
+**Measured build (2026-11-14, `2cdf1fc`):** a clean `cargo build --release`
+gives a **2,758,944 B** `puzzle-timer` (1,982,432 B stripped); the sweep
+binary is 1,064,488 B (819,288 B stripped) and links
+`libjavascriptcoregtk-6.0.so.1`. The earlier 614 KiB figure was the bare
+scaffold, before the UI was ported. The full
+206-type sweep through the Rust bridge reports `generated OK=206 empty=0
+images=177 failures=0 total=206`. The JSC library's 139 MiB installed
+dependency is the trade-off M16 must weigh against a static V8 build; that
+V8 backend would be a local change inside `src/scramble/`, not a rewrite of
+the app.
+
+**Exit criteria:** `cargo clippy --all-targets -- -D warnings` clean,
+`cargo test` at least the v0.3.0 test count, the 206-type sweep green, the set
+of live checkpoints signed off, existing data files open unchanged, and
+`0.4.0` tagged.
+
+**Port closed 2026-11-18.** A second, independent pass re-checked the port
+against `legacy` rather than against the audit's own notes: the catalog is
+215 `MessageKey`s for the legacy file's 215 keys, with no invented string and
+no key left unused; preferences keep their three pages, thirteen rows,
+defaults and clamps; the store keeps its paths, file versions, 250 ms debounce
+and `*.corrupt-<ms>` quarantine; the accelerators, chart colours, 13-week heat
+map and 250-scramble history match; 335 tests pass against v0.3.0's 329; the
+sweep still hashes to `7750f9e8…`.
+
+One drift came out of it: the solve editor collapsed a scramble at **120**
+characters instead of the 200 v0.3.0 measured, so 30 catalogue types between
+those lengths — 4x4, 5x5, clock, square-1, the 2–3–4 relay — arrived behind a
+click that used to show the whole sequence. Fixed in `b0e4ef8`; the dialog is
+the same 480 px, so the original measurement still holds.
+
+The live half of this pass was blocked by the host, not the app: it has no X11
+window manager (`sway` is Wayland and this `mutter` is the Wayland
+compositor), so under Xephyr the window never becomes active, application
+accelerators (`Ctrl+Q`, `Ctrl+T`, `Ctrl+,` …) do not fire, and pointer presses
+are consumed without activating a row. Raw key events still reach the window —
+a space-hold solve was recorded and written to disk — but dialogs cannot be
+opened by keyboard here. Future sessions: run an X11 window manager on the
+nested display (or accept controller-level checks only); the keyboard
+checkpoints recorded on 2026-11-12 and the Adaptive Preview warning run remain
+the live evidence.
+
+### M16 — landed 2026-11-16, published 2026-11-18 (AUR package, Rust)
+
+Opened 2026-10-06 as the one exception to the packaging line in §1. The
+package was originally the node-gtk tree; **since M18 (2026-11-10) it packages
+the Rust binary instead.** The old Node measurements stay in the `legacy`
+branch's plan and in this file's history; nothing in them applies to the Rust
+package.
+
+**Blockers, both deliberate:**
+
+- **M18 must reach parity first.** A package is the port's first release, not
+  a parallel product. **Cleared 2026-11-14** (`v0.4.0`).
+- **The repo must be public at tag time.** `makepkg` fetches every `source=()`
+  entry over plain HTTP, so `github.com/xlucn/puzzle-timer` as it stands is
+  unbuildable for anyone without SSH keys. **Cleared 2026-11-16**: the tag
+  tarball answers 200 to an unauthenticated GET.
+
+**The recipe** is `packaging/aur/PKGBUILD` for **`puzzle-timer-git`**, which
+tracks `main`; a release package (`puzzle-timer`) is the next-tag job: the
+same recipe with a literal `pkgver`, a release-tarball `source=` and a
+checksum, instead of `pkgver()` and `SKIP`. It lives in the source tree so it
+is reviewed with the code and copied to the AUR repository at submission. The
+AUR's own `.SRCINFO` is generated when it is needed
+(`makepkg --printsrcinfo > .SRCINFO`) and deliberately not tracked here.
+
+- `source=("$pkgname::git+$url.git#branch=main")`; `pkgver()` reads the
+  version from `Cargo.toml` and describes only its `v<version>` tag, matching
+  the CI version job: the rolling `snapshot` release also creates a tag and
+  must not be picked. It turns the result into `<tag>.r<count>.g<hash>` — the
+  usual VCS form — and strips the tag's leading `v`, because pacman sorts
+  `v0.4.0.r14.g2526067` *below* `0.4.0` (`vercmp` gives -1) and an AUR helper
+  would then keep offering the same build as an update. The `r<count>` keeps
+  every commit sorting above the one before; the fallback covers a clone with
+  no matching tag.
+- `depends=('gtk4' 'libadwaita' 'webkitgtk-6.0')` — the last one provides
+  `libjavascriptcoregtk-6.0`. That is the price of embedding the scramble
+  engine without shipping V8: **measured 138.6 MiB installed** on top of
+  gtk4's 54.0 MiB and libadwaita's 5.3 MiB, so a GNOME box already has it
+  (Epiphany, Help) and a bare one pays it once. A V8 static build stays the
+  alternative if that trade is ever wrong.
+- `makedepends=('rust' 'pkgconf' 'meson' 'ninja' 'git' 'gettext')`: `rust`
+  brings cargo, `git` is what a VCS source needs, `ninja` runs Meson's build
+  command directly, and gettext compiles the catalogs during `cargo build`.
+- `build()`/`package()` are `meson setup --buildtype=release --prefix=/usr` +
+  `meson compile` + `DESTDIR="$pkgdir" meson install -C build`. Meson owns
+  every path the package installs — binary, desktop entry, all three icon
+  directories, the licence and the gettext catalogs — and it bakes the prefix
+  into the binary so `$prefix/share/puzzle-timer/locale` is found at runtime
+  (the catalogs left `$datadir/locale` on 2026-11-19 because Flatpak splits
+  that directory into a language-filtered extension; see M17). A bare
+  `cargo build` would leave the binary reading `OUT_DIR` and quietly stay
+  English, which is why the -git package does not use one.
+- The entry lands as `io.github.xlucn.PuzzleTimer.desktop`, the application
+  id, because the shell pairs a window with a `.desktop` file by that name;
+  the first install showed the generic icon, which is what put
+  `tests/desktop_entry.rs` around the naming. `provides`/`conflicts` on
+  `puzzle-timer` keep it from being installed beside the release package.
+- The app's data directory and JSON schema do not move: a user upgrading from
+  `0.3.0` keeps every solve.
+- `check()` is deliberately empty: `cargo test` needs a second compile and the
+  suite already gates CI on every push.
+
+**Measured 2026-11-16** (a -git build at `d745f10`, Arch's rust
+1.99.1/gtk4 4.24.1/libadwaita 1.10.0/webkitgtk-6.0 2.54.2): `pkgver`
+`0.4.0.r246.gd745f10` under the first `pkgver()` (commit count from the root),
+1,971,360 B stripped binary, 868 KiB `.pkg.tar.zst`, with
+`usr/bin/puzzle-timer`, the entry, the five icons and
+`usr/share/puzzle-timer/locale/zh_CN/LC_MESSAGES/puzzle-timer.mo`. The binary
+contains `/usr/share/puzzle-timer/locale` and no build directory. `namcap` reports only
+implicitly-satisfied dependencies (glib2, pango, cairo, libgcc, glibc,
+hicolor-icon-theme) and the `ld-linux` false positive every Rust package gets.
+`xprop` on the installed window gave
+`_GTK_APPLICATION_ID=io.github.xlucn.PuzzleTimer` and
+`WM_CLASS="puzzle-timer"`, which is the pair the entry name and
+`StartupWMClass` follow. The `git describe` form now in the file yields
+`0.4.0.r14.g2526067` at HEAD (`r14` counts commits since `v0.4.0`) and
+`vercmp` puts it one above `0.4.0`.
+
+**Published 2026-11-18:** the AUR repository exists and the package page is
+live at <https://aur.archlinux.org/packages/puzzle-timer-git> — maintainer
+`xlucn`, `provides`/`conflicts` on `puzzle-timer`, dependencies exactly
+`gtk4`, `libadwaita`, `webkitgtk-6.0`, makedeps `rust`, `pkgconf`, `meson`,
+`git`, `gettext`. The `.SRCINFO` snapshot read from the
+RPC says `0.4.0.r13.gd745f10-1`; that is only the state at push time, since
+`pkgver()` recomputes from the clone on every build, so a `-git` install
+tracks `main` and currently lands on the newer `r…` form. Nothing else gates
+M16.
+
+The AUR copy is hand-maintained and no longer byte-identical to
+`packaging/aur/PKGBUILD`: it carries the maintainer's e-mail, a shorter
+`pkgdesc`, and none of the tree's explanatory comments. The logic is the
+same (VCS source, `git describe` pkgver, Meson build/package). If the tree
+copy is meant to stay the reviewed one, reconcile it deliberately rather than
+copying over the published file.
+
+### After M18 — ideas held for the port's exit
+
+Invariant 10 parks new features until M18 is out, so ideas land here with the
+design already checked against the code, and are not implemented early.
+
+- **Click the scramble to read it full-window** (2026-11-18, user idea;
+  **landed in v0.5.0** as click/tap-to-expand in `ui/scramble_panel.rs` and
+  `App::toggle_scramble_expanded`). Long
+  scrambles (7x7's 100 moves, megaminx) already scroll, but inside a
+  `scramble_max_height` slot of 90–240 px (`core/layout.rs`), so only two or
+  three lines are visible. Clicking the text would give the panel the whole
+  content height and hide the timer; Escape (already routed through
+  `App::key_down`) or a second click collapses it, and a new scramble
+  collapses it too. Expansion should be refused while the timer is running or
+  inspecting, and the label can only become selectable while expanded —
+  otherwise a select-drag fights click-to-collapse. No new widgets are
+  needed: `scramble_panel` already holds the label in a `Gtk.ScrolledWindow`,
+  so this is a flag plus an expanded cap in `layout_now`, a `GestureClick` on
+  the label, and one `key_down` branch. v0.3.0 has no such view, so this is a
+  feature, not a missing port.
+
+### External timers — landed 2026-12-19 (post-M18 feature)
+
+**Why audio, not serial.** The user's QiYi timer has a 3.5 mm Stackmat output.
+The host has no serial port; the timer's signal is captured through the laptop
+combo jack's analog microphone input and decoded in pure Rust from 48 kHz
+mono PCM. A USB audio adapter was tried and parked: its coupling, filtering
+and ringing distort the 1200-baud waveform, and adapter-specific DSP is not
+worth it. A splitter that routes the timer to the microphone side is required
+on the combo jack.
+
+**Implementation (`2518a61`, 2026-12-19):**
+
+- `core/stackmat.rs` — pure decoder: rail tracking, hysteresis, 1200-baud 8N1
+  UART sampling and 10-byte packet validation; tests cover clean, clipped,
+  noisy, chunked and silent input.
+- `platform/stackmat.rs` — `pactl` source listing, `pw-record` → `parec` →
+  `parecord` fallback, 16-bit mono 48 kHz capture thread and `async_channel`
+  events; dropping the capture stops the recorder. Under `FLATPAK_ID`,
+  `parec`/`parecord` come first because the runtime's `pw-record` cannot
+  connect to a native PipeWire socket from the sandbox; a recorder that exits
+  immediately is skipped for the next one.
+- `core/timer.rs` — external packet mode: a running packet starts/updates the
+  solve, a non-zero idle packet stops and records the timer's displayed time,
+  and a zero idle packet resets; extrapolation between packets is capped at
+  250 ms.
+- `ui/timer_flow.rs`, `timer_view.rs`, `preferences.rs` — enable switch, input
+  source chooser persisted as `stackmatInput` / `stackmatDevice`, hint line
+  and error toast. External mode bypasses WCA inspection and sound cues, and
+  ignores keyboard/mouse/touch start and stop.
+- `en.rs`, `po/zh_CN.po`, catalog tests and the Unreleased CHANGELOG entry.
+
+**Hardware evidence.** The timer, cable and splitter decode idle and running
+packets on the combo jack. The apparent failure was the input source: the
+desktop default was `alsa_input.pci-0000_64_00.6.HiFi__Mic1__source`
+(Digital Microphone), while the jack is on `Mic2__source` (Stereo
+Microphone). Selecting Mic2 and recording mono 48 kHz reproduced decoding
+from the app's exact capture command. Firefox/csTimer had the same wrong
+source. The timer sends packets about ten times a second and powers off after
+ten minutes idle. Capture volume at 63/63 clips with Mic Boost 3/3; decoding
+still works, and lowering gain is optional.
+
+**Follow-up (2026-12-24, committed `d23a332`):**
+
+- Preferences input-source subtitle tells the user to try another source if
+  the timer is not detected, such as a stereo microphone instead of a digital
+  microphone. The Input source ComboRow uses a custom ellipsizing label
+  factory so long selected source names fill the dropdown button and only
+  truncate when the row has no more room (libadwaita's default factory caps
+  labels at 20 characters).
+- The timer hint warns "No timer signal …" after three seconds without a
+  packet and clears on the next packet.
+- `docs/external-timer.md` is linked from the README as the setup and
+  troubleshooting guide.
+- **Live hardware checkpoint (2026-12-24):** native debug app on Xephyr used
+  `pw-record` pinned to Mic2, recorded a 1.789 s solve to an isolated data
+  directory, and the user confirmed the no-signal warning cleared while the
+  timer was on. The Flatpak first reproduced the `pw-record` sandbox failure
+  (`Host is down`, capture ended); after the PulseAudio-first fix it used
+  `parec`, received the timer stream and recorded a 1.693 s solve in the
+  sandbox data directory. Both runs bypassed inspection and saved the timer's
+  exact displayed time. The Flatpak test data was restored afterwards.
+- Windows capture is not added; USB-audio adapters stay unsupported. M19 is on
+  hold.
+
+**Follow-up (2026-12-25):**
+
+- Stackmat mode now keeps keyboard, mouse and touch controls active until a
+  valid packet is decoded. After three seconds of silence it falls back to
+  local controls with a no-signal toast, and re-engages external mode when
+  packets resume while the local timer is idle or stopped. Capture-start
+  errors and capture stops also leave local controls usable; a running
+  external solve is abandoned while a stopped result stays visible. The
+  recorder is stopped on window close and Quit.
+- Saving data now returns failure status from the store. Failed session,
+  index and preference writes raise the new save-failure toast, log the
+  operation, path and OS error, and keep queued session data for retry.
+
+
+---
+
+## 1. Scope
+
+**MVP (M0–M5):** timers, scrambles, sessions, statistics.
+
+**Scheduled (M7–M19, decided 2026-10-05; M16 added 2026-10-06, M8 added
+2026-10-10, M18/M19 added 2026-11-10; queue reordered 2026-10-16, then again
+on 2026-11-10).** M18, M16 and M17 have landed; the remaining scheduled work
+is **M17's Flathub half**. M19 is the Vala comparison the user asked for after
+Rust, put on hold on 2026-12-24. Stackmat-compatible external timers landed
+post-M18 on 2026-12-19 as a Linux audio-input feature. `v0.3.0` landed on
+2026-11-10 as the last TypeScript/node-gtk release; that tree is frozen on
+branch `legacy` and is no longer developed. M13 landed 2026-10-22 as `0.1.0`,
+M15 on 2026-10-31 as a viable phone verdict, M8/M9/M10 on 2026-11-06, M11 on
+2026-11-08 and M12 on 2026-11-10. M14 (touch) landed on 2026-10-23, M7 (size
+preferences) on 2026-10-28.
+Numbers are stable identifiers, not queue positions (§6). Three of the
+adjacencies are dependencies rather than preferences: i18n lands ahead of
+every string-heavy feature, so those are written translated instead of swept
+afterwards; M13 came before M16 because an AUR package needs a name, an icon
+and a tag to point at; and the port (M18) comes before the packages because
+packaging the temporary Node runtime was only ever a stopgap.
+
+- **M13 — release readiness (landed 2026-10-22).** Versioning from
+  `package.json` through `platform/meta.ts`, a CHANGELOG for every tagged
+  stage, an About dialog that matches reality (version, repository, issue
+  URL, release notes parsed from the changelog, `GPL_3_0`), a README written
+  by the author that states plainly how AI/LLM assistance was used, a
+  hand-drawn icon with a symbolic variant, the public name **Puzzle Timer**,
+  the app id `io.github.xlucn.PuzzleTimer`, and the `v0.1.0` tag — see §6
+  M13 and §7.
+- **M14 — touch input, and the narrow-window leftovers (landed 2026-10-23).**
+  A solve starts with a finger or a click-and-hold, not only with Space:
+  touch-hold anywhere in the main content mirrors Space exactly (decision
+  15), inspection gained its missing cancel button in the header, the
+  scramble and bottom bar clear away while inspecting or solving, and the
+  **360×360 diagram/timer overlap** was re-measured and fixed — it
+  was real below 640 px wide, and the layout now sheds the picture there (see
+  §6 M14).
+- **M15 — phone runtime (landed 2026-10-31 — viable).** Tested on a Nura edge
+  phone (postmarketOS/Alpine, aarch64, musl, Phosh): Node 24 + `tsx` +
+  `node-gtk`, GTK 4.24 / libadwaita 1.10, audio through `paplay`, and the full
+  touch checklist pass. The verdict is in §6; it reopened packaging as a
+  scoped Alpine package, which the user replaced with Flatpak on 2026-11-18
+  (M17, under Open work at the top). M16's AUR slice was already open.
+- **M7 — size preferences (landed 2026-10-28).** Timer readout, scramble text
+  and scramble diagram sizes, each a *scale* handed to `layoutFor()` rather
+  than a replacement for its own numbers (decision 14). The sizes it scales
+  are now continuous functions of the window (decision 16).
+- **M8 — scramble type options.** csTimer's per-type controls: the scramble
+  **length / count** (number of scrambles for MBLD, move counts for
+  random-move types), **neutral orientation**, **pre-scramble** rotations and
+  the `444wca → 444m` fast alias. The **case filter is documented as blocked
+  upstream** — `cstimer_module` does not export `getExtra`/`rndState`, so it
+  would take an upstream change or a re-implementation of the case-filter
+  tables. Independent of every other milestone; evidence and design calls in
+  §6.
+- **M9 — i18n (landed 2026-11-06, gettext since 2026-11-15).** A `t()` over
+  gettext catalogs: `src/locales/en.rs` is the source of truth and its values
+  are the msgids, `po/*.po` translate them, and a test proves completeness.
+  A `language` preference (`system | en | zh-CN`, restart to apply); counts
+  take the form the `.po` header's plural rule asks for.
+- **M10 — csTimer-compatible import/export (landed 2026-11-06).** One JSON
+  codec, both directions (was "dropped as not needed" on 2026-09-30;
+  reinstated by decision 2026-10-05). Format evidence in §5, decisions 11–12
+  in §4.
+- **M11 — records and statistics (landed 2026-11-08).** PB history (value,
+  date, how long it stood), σ / best / worst / range, ao50/ao100/ao1000,
+  per-day activity (solves/day, current + longest streak, best day), in a
+  three-tab Statistics dialog (`Adw.ViewStack`).
+- **M12 — charts (landed 2026-11-10).** Time distribution and trend, with
+  the math in `core/charts.ts` ported from csTimer's `src/js/stats/trend.js`
+  and `src/js/stats/distribution.js` (GPL — port the math, not the DOM), and
+  `Gtk.DrawingArea` + Cairo line/bar drawing in `ui/charts.ts`. Stats already
+  live in `core/`, so the charts are rendering-only on top.
+- **M16 — AUR package (Rust).** `packaging/aur/PKGBUILD` for
+  **`puzzle-timer-git`**, tracking `main` and built through Meson so the
+  desktop entry, icons and gettext catalogs install with it, depending on the
+  system JavaScriptCore. No Node, no node-gyp, no ABI-specific binding, no
+  launcher that has to `cd` first. **Landed 2026-11-16**; pushing it to the
+  AUR is the user's step, and a release package is the next tag's job. The
+  dependency trade-off is in §6.
+- **M17 — Flatpak (opened 2026-10-31 by M15; repurposed 2026-11-18).**
+  Originally an aarch64 `apk` for the phone M15 proved; the user dropped
+  Alpine and put **Flatpak** in the slot instead — a local build against
+  `org.gnome.Platform//51` first, Flathub later. The runtime carries GTK 4.24,
+  libadwaita 1.9 and JavaScriptCore 6, so the sandbox needs no bundled engine,
+  which is the same trade-off the AUR package makes against Arch's
+  `webkitgtk-6.0`. Details in §6.
+- **M18 — Rust port (scheduled 2026-11-10).** Rewrite the app in Rust with
+  `gtk4-rs`/`libadwaita-rs`, keep `cstimer_module` by embedding it in
+  JavaScriptCore rather than porting it, and reach byte-for-byte feature
+  parity with v0.3.0 on the same data files. This is the milestone that
+  retires the temporary Node stage; §6 has the port surface, the module
+  boundary and the engine decision.
+- **M19 — Vala comparison (scheduled after M18/M16/M17, 2026-11-10; on hold
+  2026-12-24).** Build the same vertical slice in Vala, with JSC through the
+  installed vapi, and compare the two ports on porting effort, build and
+  package size, maintainability and runtime behaviour. It is a comparison,
+  not a promise to ship Vala; if Vala wins, it reopens M16/M17 rather than
+  running a second app forever. Evidence and the module probe are in
+  [RUST-PORT.md](./RUST-PORT.md) §10. The user put this on hold on 2026-12-24;
+  the comparison branch and plan stay as reference.
+
+**Explicitly out of scope for now:**
+- Bluetooth smart cube support (decided: not in v1)
+- Virtual cube, solvers, batch generators, cross-session stats
+- Packaging/distribution (personal use only for now) — **two exceptions:**
+  an AUR package, scheduled as M16 (decided 2026-10-06), and a Flatpak, which
+  M17 carries since 2026-11-18 (it was an Alpine package from M15 until the
+  user swapped it). Deb and AppStream *publishing* stay closed; the metainfo
+  file Flathub requires is M17's second half.
+
+**Landed post-M18 feature:**
+- **Stackmat-compatible external timers (2026-12-19, `2518a61`).** The
+  timer's 1200-baud serial protocol is decoded from a 3.5 mm audio input
+  through PipeWire/PulseAudio; no `serialport` package or udev rule. See
+  `### External timers` in §6. Windows capture and USB-audio adapters are out
+  of scope for now.
+
+---
+
+
+## 2. Stack decision (resolved)
+
+| Choice | Verdict |
+|---|---|
+| `gtk4-rs` + `libadwaita-rs` + JSC | **Chosen for the port (M18, 2026-11-10).** Native Rust; the installed `gtk4` 0.11.5 binds GTK 4.24 and `libadwaita` 0.9.2 binds libadwaita 1.9 APIs (the 1.10-only accessors are unused). JSC 2.54 embeds `cstimer_module` with no Node runtime and a small binary. |
+| `node-gtk` + libadwaita | **Legacy.** Chosen for v0.3.0 and frozen there on branch `legacy`; the temporary stage M18 replaces. Active (last push 2026-07), Adwaita first-class, TypeScript scaffold, CSS hot-reload, prebuilds for Node 22/24/26. |
+| `cstimer_module` npm | **Chosen, still.** Official (author `cs0x7f`), v0.1.5 released 2026-02, pure JS, GPL-3.0, 206 scramble types + SVG images. M18 vendors the same bundle and embeds it in JSC instead of installing the npm package. |
+| Vala + JSC | **M19 comparison (full parity, branch only).** A second, later port with the installed vapi, measured against Rust; `main` stays Rust after it. See [RUST-PORT.md](./RUST-PORT.md) §10. |
+| GJS (GNOME's JS runtime) | **Rejected**, despite better long-term maintainability (GNOME-backed, no ABI churn). See evidence in §5. |
+| Electron / WebView wrapper | Rejected — user wants native GTK only, no web stack. |
+| Python + PyGObject / Rust | Rejected — awkward fit for the JS scramble module. **Revisited 2026-10-08:** embedding the module in a Rust JS engine works and is byte-identical across 206 types, so Rust is no longer ruled out on *this* ground — see [RUST-PORT.md](./RUST-PORT.md). Python alone stays rejected (measured ~190× slower). **Rust chosen 2026-11-10.** |
+
+**License:** GPL-3.0-or-later (LICENSE file). Required by `cstimer_module` and
+permitted for porting
+csTimer's GPL source. Compatible with GTK/Libadwaita (LGPL) and node-gtk (MIT).
+
+---
+
+
+## 3. Architecture
+
+> **Main is the Rust port since 2026-11-10 (M18).** The tree below describes
+> the v0.3.0 node-gtk app, preserved on branch `legacy`; M18 replaces it
+> module by module in the same directories. The boundaries are the part that
+> carries over: pure core, platform/IO, UI-only GTK, and a scramble worker
+> that never runs on the main thread.
+
+```
+src/
+├── main.ts              bootstrap: Adw.Application, window, header, actions
+├── core/                ★ pure TypeScript — NO `gi:`, NO Node APIs
+│   ├── timer.ts          state machine: idle → holding → ready → running → stopped
+│   │                     (+ WCA inspection: 15 s → +2, 17 s → DNF, splits)
+│   ├── time.ts           formatting, penalty math, DNF-as-∞, inspection clock
+│   ├── stats.ts          ao5/ao12/mo3/aoX trimming, best single/avg, PB target
+│   ├── session.ts        Solve & Session models, CRUD, undo, penalties, comments
+│   ├── sessionLibrary.ts session index rules: names, ids, active, scramble type
+│   ├── scrambleTypes.ts  206-type catalogue + 44-group menu (data-driven)
+│   ├── scrambleFeed.ts   prefetch state machine: type switch / advance / ready
+│   └── preferences.ts    Preferences shape, defaults, per-field validation
+├── scramble/
+│   ├── worker.ts         worker_threads host for cstimer_module
+│   ├── protocol.ts       typed request/response messages worker ↔ main
+│   ├── cstimerLang.ts    type-id → cstimer_module language-table mapping
+│   └── service.ts        prefetch queue — next scramble is always warm
+├── platform/
+│   ├── store.ts          atomic JSON persistence in XDG data dir (Node fs)
+│   ├── random.ts         CSPRNG seeding (crypto.getRandomValues)
+│   └── audio.ts          inspection beeps — pre-rendered C6 WAV pulses played
+│                         fire-and-forget: pw-play → paplay → gst → aplay
+├── ui/                   GTK widgets only; talks to core via callbacks
+│   ├── timerLabel.ts     monospace digits; gray/red/green/white + inspection
+│   ├── scrambleTypeButton.ts  header: icon-only type chooser button (J)
+│   ├── scrambleTypeTitle.ts   header: Adw.WindowTitle — category / type
+│   ├── scrambleTypePicker.ts  shared Adw.Dialog chooser (opened by one button)
+│   ├── scramblePanel.ts  scramble text + Gtk.Picture diagram (docked)
+│   ├── timesList.ts      Gtk.ColumnView of solves
+│   ├── statsStrip.ts     ao5/ao12 line under the timer
+│   ├── statsPanel.ts     statistics (Adw.Dialog)
+│   ├── sessionMenu.ts    session radio-menu (Gtk.MenuButton + Gio.Menu)
+│   ├── shortcuts.ts      Adw.ShortcutsDialog (built fresh on app.shortcuts)
+│   ├── preferences.ts    Adw.PreferencesDialog: Timer / Appearance / Scramble
+│   └── stringExpression.ts  makeStringExpression() — string search (decision 10; the
+│                         Preferences ComboRow dropped it 2026-10-06, see decision 10)
+```
+
+### Why the boundary matters
+- `core/` purity makes the timer state machine and stats math testable with
+  Vitest without a display server.
+- It is also the insurance policy: if node-gtk ever becomes unmaintainable
+  (single maintainer, per-Node-major prebuilds), a GJS port would touch only
+  `ui/` + `platform/` + `scramble/`, carrying `core/` and its tests untouched.
+
+---
+
+
+## 4. Key technical decisions
+
+1. **Timing precision** — capture start/stop with `GLib.get_monotonic_time()`
+   (µs) inside the key handler, never in the paint callback. Display is just
+   formatting an interval, refreshed on a 16 ms `GLib.timeout_add` while
+   running. csTimer itself only shows milliseconds, so this is parity.
+
+2. **Hold-space logic** — GTK4 does not expose keyboard auto-repeat, so track
+   held keys locally and ignore repeat presses. Configurable hold threshold
+   before the timer turns green (csTimer's "time of keeping space down").
+
+3. **Scramble prefetch** — worker thread + queue. Generate the *next* scramble
+   while the user is solving so it is ready the instant they finish.
+
+4. **Native layout (not the csTimer webpage layout):**
+   - `Adw.OverlaySplitView`: solve list as a sliding sidebar over the content,
+     auto-collapsing on narrow windows.
+   - Center column: scramble text (monospace, display only — copy lives on
+     the header's copy button, `Ctrl+C`) → big timer →
+     ao5/ao12 label strip.
+   - Two headers (layout F, 2026-10-01): the **sidebar's** header carries
+     the app name and the app menu (About / Keyboard Shortcuts / Quit),
+     with the session switch as a row under it; the **content** header
+     carries the sidebar toggle, the scramble type button (two dropdowns
+     until 2026-10-04),
+     refresh and an app-functions menu (empty until M4+ fills it).
+   - Statistics in an `Adw.Dialog`; settings in `Adw.PreferencesDialog`.
+   - `Adw.ToastOverlay` for undo ("Solve deleted [Undo]"), `Adw.StatusPage`
+     for the empty state.
+
+5. **`Gtk.ColumnView`, not `Gtk.ListBox`** — ListBox builds every row and a
+   session can hold thousands of solves; ColumnView is virtualized.
+
+6. **Storage** — one JSON file per session under `GLib.get_user_data_dir()`,
+   atomic write (temp file + rename) after each solve, debounced. Revisit only
+   if profiling shows a problem (`node:sqlite` is built into Node).
+
+7. **Where per-solve actions live — the toolbar, not a context menu.**
+   Select row(s) and act from the footer bar under the list (a
+   `Gtk.ActionBar` revealed on selection); M4 puts `+2`, `DNF`, comment and
+   delete there, acting on the whole multi-row selection. Deliberately **no
+   `Ctrl+Z`**: a shortcut that *deletes* a record is not intuitive (user
+   call, 2026-10-01) — deletions are undone from their toast instead. The
+   other csTimer-parity shortcuts stay: `Ctrl+1/2/3` = OK/+2/DNF on the
+   latest solve, `Alt+1-7` scramble types.
+
+8. **SVG scramble images** — GTK4 has no SVG support; use `Rsvg-2.0` via GI
+   → `Gtk.Picture` (typelib confirmed present on this machine).
+   **Superseded 2026-10-08 (user call)**: the machine is on GTK 4.24, and
+   `Gtk.Svg` (since 4.22) renders in-process — crisper at any scale, ~2-3×
+   faster to load (measured 0.6-2.9ms vs 1.9-8.2ms per image), and it drops
+   the Rsvg/GdkPixbuf imports and the `Rsvg-2.0` typelib from
+   `generate-types`. The tier caps first moved into the SVG's rewritten
+   viewport (probe: a Gtk.Picture size request only raises the minimum — the
+   paintable's intrinsic size wins, so requests cannot enforce the cap);
+   **decision 16** replaced that with a pinned box — the SVG is parsed once at
+   its own size and the box's spacer carries the cap, so a resize re-parses
+   nothing.
+   Caveat found by probe: a few types (megaminx, FTO, multi-blind relays)
+   carry CSS that Gtk.Svg's minimal style support declines — the image still
+   renders, with warnings on stderr; visually verify those three.
+
+9. **Wayland** — no global key grabs. Hold-space works only while the window
+   is focused (same as csTimer in a browser tab). GlobalShortcuts portal is a
+   possible later addition, not in MVP.
+
+10. **Scramble-type selector — two dropdowns, not one searchable list.**
+    *Superseded for the header on 2026-10-04* — the header showed one
+    ellipsizing button (`scrambleTypeButton.ts`; icon-only with the text in
+    an `Adw.WindowTitle` since 2026-10-08) — but the reasoning and the
+    search gotcha still stand for any `Gtk.DropDown` holding strings, and the
+    Preferences `ComboRow` is one. Mirrors
+    csTimer's own two-level menu: 44 categories → plain type names (names are
+    unique *within* a group, verified — 0 intra-group duplicates, so no
+    `group · name` prefixes needed). GTK search gotcha: `Gtk.DropDown`'s search
+    is a no-op unless an `expression` is set — `newFromStrings()` passes NULL
+    and `set_enable_search(true)` alone silently does nothing. Setting the
+    `expression` *property* from node-gtk aborts the process
+    (`Unhandled GValue type: GtkExpression`), so build it in the constructor:
+    `Gtk.DropDown.new(model, Gtk.PropertyExpression.new(GObject.typeFromName('GtkStringObject'), null, 'string'))`,
+    plus `setSearchMatchMode(SUBSTRING)` (the default PREFIX misses "roux" in
+    "3x3x3 Roux"). Swapping a level-2 model from JS resets `selected` → 0 and
+    emits `notify::selected`; guard the callback while swapping.
+    *Amended 2026-10-06* — only half of this was ever load-bearing. The
+    Preferences `ComboRow` no longer sets an expression: rendered side by
+    side, with and without, it drew an identical selected label and an
+    identical popover (GTK 4.22.5 / libadwaita 1.9.4), so "the default
+    factory has nothing to show" was wrong for *display* — what needs the
+    expression is *search* (ComboRow: "Search requires
+    AdwComboRow:expression to be set"). `tools/prefs_probe.mjs` now asserts
+    the label renders, the tripwire for a libadwaita release that stops
+    doing it; `stringExpression.ts` stays for the searchable dropdowns
+    (shrink_demo A/A2).
+
+11. **i18n — gettext over one English msgid table.**
+    `src/locales/en.rs` exports the message table, and those values *are* the
+    msgids: `po/*.po` translate them, `msgfmt` compiles them, `build.rs` runs
+    it during `cargo build`. The lookup is installed into `src/core/i18n.rs`
+    from `src/platform/i18n.rs` (`setlocale`, `bindtextdomain`, `LANGUAGE`),
+    so `core/` stays pure (rule 1): no libc, no `.mo`, and `t()` is
+    unit-testable with a stand-in lookup. Completeness moves from the compiler
+    to `tests/i18n_catalogs.rs` — every key translated, no placeholder lost,
+    template in step — because gettext's fallback to the msgid would otherwise
+    ship English. Each `.po` header's `Plural-Forms` decides the form of a
+    count, which hand-written plural matches cannot do for a language with
+    more than two. The runtime is still a module-level lookup plus
+    `t(key, params)`, deliberately *not* a translator object threaded through
+    every widget factory (that would touch every call site for no testability
+    gain). The language lives in `Preferences` and applies at **startup**:
+    headers and menus are built once, so changing it shows a "restart to
+    apply" toast instead of a live re-render. English duplicates share a
+    translation — gettext identifies a message by its text, not by our key.
+
+12. **csTimer file compatibility — a pure codec, and what the export must
+    contain.** Parsing and serialising live in `src/core/csTimerFormat.ts`
+    (pure, round-trip tested); only the file chooser and the toast are UI.
+    Two findings from reading csTimer's `export.js` and `lib/storage.js`
+    shape the export: `loadData()` runs `localStorage.clear()` when the file
+    has a `properties` key, and `storage.importAll()` **overwrites** slots
+    `1…sessionN` rather than merging — so importing into csTimer is a
+    **restore**, not an append. Our export carries
+    `properties = { sessionN, sessionData }`; a real csTimer export (measured
+    2026-11-07) carried no `sessionN` even with all 15 session keys, so
+    csTimer derives the count — `sessionData` is the load-bearing half and
+    the count is belt-and-braces. csTimer resets its own settings to defaults
+    in that case; there is no way to preserve settings we were never given,
+    and exporting adds no warning step — the save dialog is the whole flow.
+    Import *from* csTimer is the safe direction and creates one new session
+    per file session (`SessionLibrary` already dedupes names).
+
+13. **Statistics growth — one incremental sorted window, not repeated sorts.**
+    `bestWindow()` used to sort every window it inspected; adding ao1000
+    would have meant ~40 M comparisons over a few thousand solves, and
+    `sessionStats()` runs on dialog open, where a 0.5 s freeze is not
+    acceptable. M11 replaced it with an **incrementally maintained sorted
+    window**: binary-search insert/remove, and the trimmed mean read off
+    running sums in O(1) (`meanWindow` stays the plain-array reference the
+    tests speak to). Measured on 50 000 solves: `sessionStats()` 68 ms, all
+    seven PB histories 29 ms, activity 11 ms. Charts (M12) keep the split the
+    rest of the app uses — binning and series math in `core/`, drawing in
+    `ui/` — and no Cairo text (rule 6), so axis labels are
+    `Gtk.Label`/Pango overlays.
+
+14. **Size preferences scale the layout's own numbers, they never replace
+    them.** Three new
+    preferences — timer readout, scramble text, scramble diagram — each a
+    multiplier clamped by `normalizePreferences`. `layoutFor()` takes them and
+    applies them to its *own* outputs, so `src/core/layout.ts` stays the only
+    file that may hold a threshold (the rule its header already states): the
+    layout keeps deciding relative growth and the no-clip invariant, and a
+    preference only changes how much of it the user gets. What the scales do
+    to each output — timer px = the layout's size × scale;
+    `scrambleChars` = base ÷ text scale, because a bigger font fits fewer
+    characters in the same width, while `scrambleMaxHeight` (px) × scale
+    because the same lines are taller; `diagramMax*` × scale. Two
+    implementation notes, as landed: the scales are applied *after* the
+    layout is finished (**decision 16** replaced the tiers with one curve,
+    which the same "scale it last" rule survives), and the bases live in
+    `layout.ts`, so
+    `src/ui/` is handed px rather than owning a class per size; GTK4 CSS has
+    no custom properties, so `src/ui/fontSize.ts` keeps one inline sheet per
+    dynamic selector, installing the new one before removing the old. And
+    `scramblePanel.ts` no longer keeps a cap of its own — its caps start
+    unset and every layout pass fills them from the curve, because a third
+    source of diagram size would be a bug waiting to happen.
+
+15. **Touch is the same input model as the keyboard, not a second one.**
+    `Timer` already speaks strings: `keyDown('space', now)` / `keyUp('space',
+    now)` is what Space does and `keyDown('escape', now)` is what cancels an
+    inspection. A `Gtk.GestureClick` on the main content view emits *those
+    same calls*, so
+    the hold threshold, the inspection countdown, the +2/DNF grading and the
+    "a press while running stops the solve" rule carry over with **no new
+    state-machine code and no second set of timings to keep in step**. The
+    guards the keyboard path already has must be mirrored — a focused text
+    entry owns the press, and press-while-running outranks everything else.
+    The list keeps GTK's own Ctrl/Shift-click multi-select: touch has no
+    modifier, and a custom toggle was not worth its code. Deletion stays on
+    the footer's Delete button and its two-step `remove()`/`restore()` undo
+    toast, so there stays exactly one deletion path and one undo. Mouse and
+    touch share
+    `Gtk.GestureClick`, which is why this also gives a desktop user
+    click-and-hold to start — a behaviour change worth knowing about before
+    it ships, not a side effect to discover after.
+
+16. **Sizes are one continuous function of the window; only structure stays
+    tiered** (supersedes the size half of the tier model; the structural
+    bands remain). The five width bands stepped the readout at 480/1200/1600
+    and drove every cap from a tier table, so a resize jumped and every new
+    size meant a new band. Now `layoutFor()` computes the readout as
+    `96 × (width/900)^0.55`, clamped by `0.22 × height` and into [72, 224]
+    (floor 72 = the no-clip floor measured at the window floor; 96 at 900
+    keeps the default window's size; 4K lands ~213), the scramble text is a
+    share of that readout (18/96, i.e. 18 px at 900) floored at the 18 px it
+    was fixed at before the curve, so a phone keeps a readable size, and
+    capped by the readout's 224 (42 px); the scramble slot is
+    `0.25 × height` clamped to [90, 240] and
+    the diagram box is `0.3 × √(width × height)` tall (floored at 90) — the
+    window's linear size, i.e. the square root of its area, so a portrait and
+    a landscape window of the same area get the same picture and rotating the
+    window cannot change it — and as wide as that height times the widest
+    diagram shape (2.1), with no upper cap. Two clamps keep it fitting: a
+    window more than 2.25:1 is held to `0.45 × height` (the area rule asks for
+    more room than the lower area has), and the wide copy stops where the
+    readout's own width (2.5 em of `timerPx`), the split view's minimum
+    sidebar (240) and the box's end margin (16) begin, so a 2:1 picture cannot
+    outgrow the window beside the timer. The stacked copy is clamped to the
+    content width minus 48, and the panel trims the width request to the
+    on-screen picture's own aspect so a 4:3 diagram does not reserve a 2:1
+    column. *(2026-11-01, user call: the wide picture was smaller than a
+    tall-narrow one on a smaller window — the width used to be
+    `0.2 × window width`, a width rule for a box whose picture is
+    height-bound, so a 2:1 diagram was clipped beside the timer. The height
+    rule that replaced it made a rotated window differ — 640×360 got 108 px
+    and 360×640 got 189 — so the size moved to the window's area. The 260 cap
+    went the same day, on request: a big window keeps growing the picture.)*
+    `BREAKPOINTS` keeps
+    only `selectorRowMax`
+    (540), `drawerMax` (800, plus a height-only `shortMax` for shedding the
+    diagram) and the floor. Sizes read the **window**, never the measured
+    content area — otherwise Ctrl+B docking the sidebar would change the
+    font. Consequences, as landed: two breakpoints instead of five
+    (`breakpoint_probe` walks both, 4 applies / 4 unapplies over 6 steps);
+    the `[layout]` line is debounced 150 ms so a drag reports once instead of
+    once per pixel; and `scramblePanel` parses each SVG **once** at its own
+    size and pins the box with `Gtk.Overlay` + a spacer (overlay children do
+    not count in the size request), so a resize re-parses nothing —
+    `Gtk.Svg` rasterizes at paint time (`tools/diagram_box_probe.mjs`). The
+    parse is accepted when the paintable's whole-px size is the declared size
+    floored/ceiled/rounded: 74 of the 177 images declare fractional
+    dimensions (4x4 is 526×392.667) and an exact comparison hid them all.
+
+---
+
+
+## 5. Research evidence (measured, not assumed)
+
+### System environment (verified on this machine)
+| Item | Value |
+|---|---|
+| GTK4 | 4.22.5 |
+| libadwaita | 1.9.4 (has OverlaySplitView, Adw.Dialog, PreferencesDialog) |
+| Typelibs present | Gtk-4.0, Adw-1, Rsvg-2.0, Gst-1.0 (full GStreamer), Pango, Gio, GLib |
+| Node | v26.10.0 (node-gtk ships a Node 26 prebuild) |
+| GJS | 1.88.1 installed (used for the comparison below) |
+
+Nothing needs to be installed before starting.
+
+### `cstimer_module` (v0.1.5, tested locally)
+- Full API surface: `getScrambleTypes`, `getScramble`, `setSeed`, `setGlobal`,
+  `getImage`. **Scrambles and SVG images only** — no timer, stats, sessions,
+  or solvers. The other ~90% of the app is written here.
+- Loads in Node in 33 ms, 206 scramble types.
+- **Blocking measurements (reason for the worker):**
+
+  | scramble | time |
+  |---|---|
+  | 3x3 random-state | ~51 ms |
+  | 4x4 WCA random-state | **~1194 ms** |
+  | 5x5 / 7x7 / clock (random-move) | <1 ms |
+
+- Pure JS, CommonJS bundle, no native deps. Also ships a `postMessage`
+  worker protocol in the bundle.
+
+### GJS vs node-gtk (why node-gtk won)
+Ran against GJS 1.88.1 installed locally:
+- `import cstimer_module` → `ReferenceError: $ is not defined`; with shims →
+  `$.isArray` → `$.UDPOLY_RE`. The bundle only takes its clean export path
+  under CommonJS; under ESM it expects csTimer's *extended* jQuery. Not a
+  config fix — a porting project.
+- `typeof Worker === 'undefined'` → no workers, so the 1.2 s 4x4 scramble
+  would freeze the GJS main loop with no escape hatch.
+- `globalThis.crypto === undefined` → `cstimer_module` would fall back to
+  timestamp seeding (weak/predictable scrambles) unless seeded manually.
+- Plus: no npm (stackmat needs `serialport`), no stock TS/test tooling.
+
+GJS wins on maintainability (GNOME-backed, no ABI churn, ships with the
+desktop); node-gtk wins on capability for this app's dependencies. The pure
+`core/` boundary is what keeps the GJS option open.
+
+### node-gtk risks and how this plan dodges them
+| Open issue class | Mitigation |
+|---|---|
+| Segfaults in custom widget subclassing | Stock widgets + CSS only (rule 5) |
+| Cairo toy text API broken (`textExtents` returns `{}`) | Pango / `Gtk.Label` (rule 6) |
+| GStreamer unref issue | Audio isolated in `platform/audio.ts`; `pw-play` subprocess fallback |
+| Memory consumption report | **Checked at M3** (see §6): 10 000 solves cost ≈ +26 MB, scrolling adds nothing |
+| Single maintainer / per-Node ABI prebuilds | Pure `core/` keeps a runtime swap cheap |
+| Key events eaten by the focused widget (found in M0: the header `MenuButton` swallowed Space, so the timer never saw it) | `EventControllerKey` in **CAPTURE** phase on the window |
+| `@dim_label_color` silently renders white in GTK4/libadwaita (found in M0: dim text was invisible) | Dim text with `alpha(@window_fg_color, 0.55)`; stick to `@window_fg_color`, `@success_color`, `@error_color`, `@warning_color` |
+| X11 window screenshots go stale under XWayland (found in M0: `XGetImage` kept returning an old frame while the app painted fine) | For visual checks, force a repaint (resize the window) before capturing, and trust tick logs over screenshots for timing |
+
+### csTimer data-file format (read from csTimer's source, 2026-10-05)
+
+Read out of `cs0x7f/cstimer` @master — `src/js/export.js` (writes and loads
+the file), `src/js/lib/storage.js` (`exportAll`/`importAll`),
+`src/js/lib/tdconverter.js` (the importer's format sniffer). GPL; porting
+the *format* is covered by the same "math, not the DOM" rule as the stats.
+Not measured on a live csTimer — a real export file is wanted as a test
+fixture (see §7) so the spec below is checked against a golden sample rather
+than only against my reading of it.
+
+**File = one JSON object.** Top level: `session1 … sessionN` (plain arrays)
+plus a `properties` object.
+
+```
+sessionK: [ [[penalty, timeMs, …phaseSplits], scramble, comment, dateEpochSecs], … ]
+properties: { sessionN: <int>,
+              sessionData: "<JSON string of {1:{name, opt:{scrType, phases}, rank}, …}>" }
+```
+
+| Field | Rule |
+|---|---|
+| `val[0]` penalty | `0` = OK, `2000` = +2, `-1` = DNF — verified in three independent converters in `tdconverter.js` (BlockKeeper, TwistyTimer, DCTimer), all writing penalty at index 0 |
+| `val[1]` time | **milliseconds**, raw and unpenalised → maps straight onto `Solve.timeMs` + `Solve.penalty` with no arithmetic |
+| `val[2…]` | phase splits — we have no field for them; drop and count |
+| index 1 / 2 | scramble / comment (empty string, not absent) |
+| index 3 | date in **epoch seconds** → `createdAtMs = date * 1000`; **optional** — older exports omit the element entirely (or write 0), imported as 0 = unknown and rendered as a blank timestamp |
+| `sessionData[i].opt.scrType` | csTimer's type id — *already* our id space (`333`, `444wca`, `pyrso`, …); validate against our 206-entry catalogue, fall back to the default |
+
+**Import into csTimer is a restore, and it wipes its settings.**
+`export.js:loadData()` does `if ('properties' in data) { localStorage.clear();
+… }` before `storage.importAll(data)`; `importAll` then writes
+`obj['session'+i]` for `i = 1…kernel.getProp('sessionN')`. Consequences:
+importing is a restore, and csTimer's own settings return to defaults (it
+shows a delta confirmation first, and there is nothing we could put in
+`properties` to stop it). A real export measured 2026-11-07 had **no**
+`sessionN` while listing all 15 session keys, so the count comes from the
+keys rather than the property; our export still writes it. Import *from*
+csTimer reads only, so it is the safe direction.
+
+### Rust: embedding the scrambler vs. porting it (researched 2026-10-08)
+
+**Not scheduled** — recorded so the work isn't repeated. Full findings,
+numbers and a re-runnable harness: **[RUST-PORT.md](./RUST-PORT.md)** and
+`tools/rust-embed/run.sh`.
+
+- Six JS engines (rusty_v8 direct, JavaScriptCore, deno_core/V8,
+  edon/libnode, rquickjs/QuickJS, boa) were driven through all 206 types.
+  **Every one produced byte-identical output to Node** (dump md5
+  `7750f9e8…`), so a Rust app can embed the module rather than port it.
+- The host shim is ~10 lines: fake `global`/`process`/`require` so the bundle's
+  `isInNode` test passes, plus the two csTimer lang strings. Under real libnode
+  no shim is needed.
+- **`v8` (rusty_v8) used directly is the recommended engine** — Node-class
+  speed (8.1–9.1 s sweep vs Node's 7.5–8.4 s), 8 crates, no tokio, MIT, V8
+  statically linked. `deno_core` is the same V8 with an op system and event
+  loop on top (322 crates + tokio) — only worth it if you need ops, Promises
+  or ES modules. QuickJS/boa are 24×/55× slower and would blow the 1.2 s 4×4
+  budget that motivates rule 4.
+- **Packaging size** (§5 of RUST-PORT.md): a static-V8 binary is 44.3 MB;
+  JavaScriptCore links its C API into a **0.35 MB** binary with zero crates.
+  Prefer the `jsc6` flavour — `gnome-shell` depends on `webkitgtk-6.0`
+  directly, so on a GNOME desktop it costs no extra download (and it pulls
+  gtk4, our own toolkit); the `jsc4` alternative would add a 141 MiB install
+  *and* a gtk3. Full table and trade-offs in RUST-PORT.md.
+- **Under Flatpak the JSC argument stops being conditional** (RUST-PORT.md
+  §5): `gnome-build-meta` ships WebKitGTK with `-DUSE_GTK4=ON` into
+  `elements/sdk-platform.bst`, so `libjavascriptcoregtk-6.0` is in both
+  `org.gnome.Platform` and `org.gnome.Sdk` — a runtime a GTK4 app needs
+  anyway. Zero extra bytes, no `depends`, no `finish-args`; the 6.0 flavour
+  is the *only* one the runtime has. Recorded for whenever M15 reopens
+  packaging; no work implied now.
+- Porting the dependency instead means ~18 900 lines, of which 3 992 are
+  GWT-transpiled Java, plus ~600 sites where JS int32 semantics must be matched
+  exactly to keep seed parity. Hours vs. weeks.
+- `gtk4-rs` 0.11.5 / `libadwaita` 0.9.2 under gtk-rs are actively maintained —
+  a Rust rewrite would improve on `node-gtk`'s single-maintainer risk, and the
+  `src/scramble/` boundary (318 lines) means the engine swap touches only that
+  directory.
+
+---
+
+
 ## 7. Session handoff
 
 ### Where things stand
 
 - Project rules live in [AGENTS.md](./AGENTS.md) (auto-loaded every session).
-- This file is the plan of record; update §6 checkboxes/notes as milestones
+- This file is the development history of record; update §6 notes as milestones
   land so a cold session can pick up correctly.
 - **M18 (Rust port) landed 2026-11-14 and `v0.4.0` was cut the same day; its
   parity was re-audited and closed on 2026-11-18 (one drift fixed,
@@ -3222,8 +3241,9 @@ Evidence:
 
 ### Picking it up cold
 
-- To resume: read this section and the current milestone block in §6 — not the
-  whole file — then check what exists in `src/` and continue from there.
+- To resume: read Open work at the top and the latest history block in §6 —
+  not the whole file — then check what exists in `src/` and continue from
+  there.
 - Before trusting a screenshot of the running app, read
   [`tools/README.md`](./tools/README.md): X captures are often stale — on
   XWayland *and* on the nested server (M4 saw `shot` and `rootshot` on `:99`
