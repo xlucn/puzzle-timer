@@ -245,23 +245,25 @@ impl Session {
             penalty: solve.penalty,
             comment: solve.comment,
         };
-        self.items.push(stored.clone());
-        self.emit(SessionChange::Added {
-            solve: stored.clone(),
-            position: self.items.len() - 1,
-        });
-        stored
+        let change = SessionChange::Added {
+            solve: stored,
+            position: self.items.len(),
+        };
+        self.items.push(change.solve().clone());
+        solve_from_change(self.emit(change))
     }
 
     /// Remove a solve by id. Returns what was removed, or `None` if unknown.
     pub fn remove(&mut self, id: u64) -> Option<RemovedSolve> {
         let position = self.index_of(id)?;
         let solve = self.items.remove(position);
-        let removed = RemovedSolve { solve, position };
-        self.emit(SessionChange::Removed {
-            removed: removed.clone(),
-        });
-        Some(removed)
+        let change = SessionChange::Removed {
+            removed: RemovedSolve { solve, position },
+        };
+        match self.emit(change) {
+            SessionChange::Removed { removed } => Some(removed),
+            _ => None,
+        }
     }
 
     /// Put a removed solve back where it was. A position beyond the current
@@ -282,13 +284,12 @@ impl Session {
                 self.next_id = next;
             }
         }
-        self.items.insert(position, removed.solve.clone());
-
-        self.emit(SessionChange::Restored {
-            solve: removed.solve.clone(),
+        let change = SessionChange::Restored {
+            solve: removed.solve,
             position,
-        });
-        Some(removed.solve)
+        };
+        self.items.insert(position, change.solve().clone());
+        Some(solve_from_change(self.emit(change)))
     }
 
     /// Set (or, with `None`, clear) a solve's penalty. Returns the solve, or
@@ -296,17 +297,19 @@ impl Session {
     /// row, footer and statistics all refresh from one code path.
     pub fn set_penalty(&mut self, id: u64, penalty: Option<Penalty>) -> Option<Solve> {
         let position = self.index_of(id)?;
-        let solve = &mut self.items[position];
-        if solve.penalty == penalty {
-            return Some(solve.clone());
-        }
-        solve.penalty = penalty;
-        let solve = solve.clone();
-        self.emit(SessionChange::Penalty {
-            solve: solve.clone(),
+        let updated = {
+            let solve = &mut self.items[position];
+            if solve.penalty == penalty {
+                return Some(solve.clone());
+            }
+            solve.penalty = penalty;
+            solve.clone()
+        };
+        let change = SessionChange::Penalty {
+            solve: updated,
             position,
-        });
-        Some(solve)
+        };
+        Some(solve_from_change(self.emit(change)))
     }
 
     /// Set (or, with `None`, clear) a solve's comment. Same contract as
@@ -314,17 +317,19 @@ impl Session {
     pub fn set_comment(&mut self, id: u64, comment: Option<String>) -> Option<Solve> {
         let position = self.index_of(id)?;
         let next = comment.filter(|text| !text.is_empty());
-        let solve = &mut self.items[position];
-        if solve.comment == next {
-            return Some(solve.clone());
-        }
-        solve.comment = next;
-        let solve = solve.clone();
-        self.emit(SessionChange::Comment {
-            solve: solve.clone(),
+        let updated = {
+            let solve = &mut self.items[position];
+            if solve.comment == next {
+                return Some(solve.clone());
+            }
+            solve.comment = next;
+            solve.clone()
+        };
+        let change = SessionChange::Comment {
+            solve: updated,
             position,
-        });
-        Some(solve)
+        };
+        Some(solve_from_change(self.emit(change)))
     }
 
     /// Subscribe to every change. Returns an id for `unsubscribe`.
@@ -342,7 +347,7 @@ impl Session {
         self.listeners.retain(|(each, _)| *each != id);
     }
 
-    fn emit(&mut self, change: SessionChange) {
+    fn emit(&mut self, change: SessionChange) -> SessionChange {
         // Take the listeners out for the duration, like the TS copy of the
         // set: a listener added by a listener does not see this event, and a
         // removed one still does.
@@ -355,6 +360,19 @@ impl Session {
             listener(&change, &self.items);
         }
         self.listeners = listeners;
+        change
+    }
+}
+
+/// Recover the change's solve after listeners have observed it, so the
+/// mutating call can return it without cloning a second time.
+fn solve_from_change(change: SessionChange) -> Solve {
+    match change {
+        SessionChange::Added { solve, .. }
+        | SessionChange::Restored { solve, .. }
+        | SessionChange::Penalty { solve, .. }
+        | SessionChange::Comment { solve, .. } => solve,
+        SessionChange::Removed { removed } => removed.solve,
     }
 }
 
