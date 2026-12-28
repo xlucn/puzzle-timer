@@ -268,7 +268,7 @@ impl Store {
             }
         };
 
-        let parsed: Value = match serde_json::from_str(&raw) {
+        let mut parsed: Value = match serde_json::from_str(&raw) {
             Ok(parsed) => parsed,
             Err(_) => {
                 return LoadResult {
@@ -277,7 +277,7 @@ impl Store {
                 };
             }
         };
-        let Some(object) = parsed.as_object() else {
+        let Some(object) = parsed.as_object_mut() else {
             return LoadResult {
                 solves: Vec::new(),
                 notice: Some(self.set_aside(&file, "unrecognised format")),
@@ -289,7 +289,13 @@ impl Store {
                 notice: Some(self.set_aside(&file, "unrecognised format")),
             };
         }
-        let Some(entries) = object.get("solves").and_then(Value::as_array) else {
+        let Some(entries) = object.remove("solves") else {
+            return LoadResult {
+                solves: Vec::new(),
+                notice: Some(self.set_aside(&file, "unrecognised format")),
+            };
+        };
+        let Value::Array(entries) = entries else {
             return LoadResult {
                 solves: Vec::new(),
                 notice: Some(self.set_aside(&file, "unrecognised format")),
@@ -778,44 +784,68 @@ fn data_home() -> PathBuf {
     glib::user_data_dir()
 }
 
-/// One solve as it may legally appear in a session file.
-fn solve_from(value: &Value) -> Option<Solve> {
-    let object = value.as_object()?;
-    let id = object.get("id")?.as_u64()?;
-    let time_ms = object
-        .get("timeMs")?
-        .as_f64()
-        .filter(|time| time.is_finite() && *time >= 0.0)?;
-    let scramble = object.get("scramble")?.as_str()?.to_string();
-    let scramble_type = object.get("scrambleType")?.as_str()?.to_string();
-    let created_at_ms = object
-        .get("createdAtMs")?
-        .as_f64()
-        .filter(|value| value.is_finite())?;
-
-    // Both fields are optional, so absent is always fine (files written before
-    // they existed). A present one must be of the exact shape the rest of the
-    // app assumes — an unrecognised penalty would silently become "OK" in the
-    // statistics, and an unbounded comment could not be shown meaningfully, so
-    // both reject the whole solve and it is skipped with a notice.
-    let penalty = match object.get("penalty") {
-        None => None,
-        Some(value) => Some(serde_json::from_value(value.clone()).ok()?),
+/// One solve as it may legally appear in a session file. Consumes the JSON
+/// object so the strings parsed from it move into the solve instead of being
+/// copied once more.
+fn solve_from(value: Value) -> Option<Solve> {
+    let Value::Object(object) = value else {
+        return None;
     };
-    let comment = match object.get("comment") {
-        None => None,
-        Some(Value::String(text)) if text.chars().count() <= MAX_COMMENT_LENGTH => {
-            Some(text.clone())
+    let mut id = None;
+    let mut time_ms = None;
+    let mut scramble = None;
+    let mut scramble_type = None;
+    let mut created_at_ms = None;
+    let mut penalty = None;
+    let mut comment = None;
+    for (key, value) in object {
+        match key.as_str() {
+            "id" => id = value.as_u64(),
+            "timeMs" => {
+                time_ms = value
+                    .as_f64()
+                    .filter(|time| time.is_finite() && *time >= 0.0)
+            }
+            "scramble" => match value {
+                Value::String(text) => scramble = Some(text),
+                _ => return None,
+            },
+            "scrambleType" => match value {
+                Value::String(text) => scramble_type = Some(text),
+                _ => return None,
+            },
+            "createdAtMs" => created_at_ms = value.as_f64().filter(|value| value.is_finite()),
+            // Both fields are optional, so absent is always fine (files written
+            // before they existed). A present one must be of the exact shape
+            // the rest of the app assumes — an unrecognised penalty would
+            // silently become "OK" in the statistics, and an unbounded comment
+            // could not be shown meaningfully, so both reject the whole solve
+            // and it is skipped with a notice.
+            "penalty" => match value {
+                Value::String(kind) if kind == "plus2" => {
+                    penalty = Some(crate::core::time::Penalty::Plus2)
+                }
+                Value::String(kind) if kind == "dnf" => {
+                    penalty = Some(crate::core::time::Penalty::Dnf)
+                }
+                _ => return None,
+            },
+            "comment" => match value {
+                Value::String(text) if text.chars().count() <= MAX_COMMENT_LENGTH => {
+                    comment = Some(text)
+                }
+                _ => return None,
+            },
+            _ => {}
         }
-        Some(_) => return None,
-    };
+    }
 
     Some(Solve {
-        id,
-        time_ms,
-        scramble,
-        scramble_type,
-        created_at_ms,
+        id: id?,
+        time_ms: time_ms?,
+        scramble: scramble?,
+        scramble_type: scramble_type?,
+        created_at_ms: created_at_ms?,
         penalty,
         comment,
     })
