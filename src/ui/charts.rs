@@ -5,6 +5,9 @@
 //! pixels, and both charts share one frame so the axis labels, grid lines and
 //! padding cannot drift apart.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use gtk4 as gtk;
 use gtk4::prelude::*;
 
@@ -20,6 +23,8 @@ const PADDING_SIDE: f64 = 6.0;
 const LABEL_HEIGHT: f64 = 14.0;
 /// Breathing room after the widest value label.
 const Y_AXIS_GAP: f64 = 3.0;
+/// Minimum horizontal space between adjacent x-axis labels.
+const X_LABEL_GAP: f64 = 8.0;
 
 /// The line colours; the swatches use the matching CSS classes.
 const SINGLE: (f64, f64, f64, f64) = (0.55, 0.55, 0.55, 0.9);
@@ -44,6 +49,45 @@ struct YTick {
     label: String,
     /// 0 at the bottom, 1 at the top.
     y: f64,
+}
+
+/// X-axis labels: either a few fixed anchors, or every equal-width bin
+/// endpoint, from which a uniform stride is chosen to fit the width.
+enum XAxis {
+    Fixed(Vec<(f64, String)>),
+    Endpoints(Vec<String>),
+}
+
+struct XEntry {
+    label: gtk::Label,
+    width: f64,
+    /// 0 at the left edge of the plot, 1 at the right edge.
+    position: f64,
+}
+
+/// The uniform endpoint stride that fits `plot_width`. Fewer labels are shown
+/// as the chart narrows, but their spacing stays the same. When several
+/// strides fit the same number of labels, prefer one that lands on the last
+/// endpoint as well.
+fn endpoint_stride(endpoint_count: usize, plot_width: f64, label_width: f64) -> usize {
+    let bins = endpoint_count.saturating_sub(1);
+    if bins <= 1 {
+        return 1;
+    }
+    // The first/last labels align to the plot edges while the others center
+    // on their endpoints, so the edge gaps need half a label more room.
+    let required = label_width * 1.5 + X_LABEL_GAP;
+    let min_stride = (required * bins as f64 / plot_width.max(1.0))
+        .ceil()
+        .clamp(1.0, bins as f64) as usize;
+    let label_count = |stride: usize| bins / stride + 1;
+    let best_count = label_count(min_stride);
+    for stride in min_stride..=bins {
+        if bins % stride == 0 && label_count(stride) == best_count {
+            return stride;
+        }
+    }
+    min_stride
 }
 
 /// The trend's value labels: whole seconds when a grid step is a second or
@@ -72,13 +116,13 @@ fn axis_time_label(ms: f64, step_ms: f64) -> String {
 }
 
 /// One chart: an optional y-label rail on the left, a `DrawingArea` that takes
-/// the remaining width, and a three-cell x-label row underneath. No y ticks
-/// means no rail and no grid lines — the plot starts at the card's edge. Small
-/// marks below the plot anchor each non-empty x label to its position.
+/// the remaining width, and x labels underneath. No y ticks means no rail and
+/// no grid lines — the plot starts at the card's edge. Small marks below the
+/// plot anchor each x label to its position.
 fn chart_frame(
     name: &str,
     ticks: Vec<YTick>,
-    x_labels: [String; 3],
+    x_axis: XAxis,
     draw: impl Fn(&gtk::cairo::Context, &Plot) + 'static,
 ) -> gtk::Widget {
     let plot_height = f64::from(CHART_HEIGHT) - PADDING_TOP - PADDING_BOTTOM;
@@ -87,7 +131,7 @@ fn chart_frame(
     // narrow, times get the room their digits need. Measure before building
     // the row, because the x labels are inset by the same width.
     let mut widest = 0.0_f64;
-    let mut labels = Vec::with_capacity(ticks.len());
+    let mut y_labels = Vec::with_capacity(ticks.len());
     for tick in &ticks {
         let label = gtk::Label::builder()
             .label(&tick.label)
@@ -96,22 +140,22 @@ fn chart_frame(
             .build();
         let (_, natural, _, _) = label.measure(gtk::Orientation::Horizontal, -1);
         widest = widest.max(f64::from(natural));
-        labels.push((label, tick.y));
+        y_labels.push((label, tick.y));
     }
-    let axis_width = if labels.is_empty() {
+    let axis_width = if y_labels.is_empty() {
         0.0
     } else {
         widest.ceil() + Y_AXIS_GAP
     };
 
     let mut axis: Option<gtk::Fixed> = None;
-    if !labels.is_empty() {
+    if !y_labels.is_empty() {
         let fixed = gtk::Fixed::builder()
             .width_request(axis_width as i32)
             .height_request(CHART_HEIGHT)
             .valign(gtk::Align::Start)
             .build();
-        for (label, y) in &labels {
+        for (label, y) in &y_labels {
             label.set_width_request(axis_width as i32);
             fixed.put(
                 label,
@@ -122,6 +166,7 @@ fn chart_frame(
         axis = Some(fixed);
     }
 
+    let tick_positions: Rc<RefCell<Vec<f64>>> = Rc::new(RefCell::new(Vec::new()));
     let area = gtk::DrawingArea::builder()
         .name(name)
         .height_request(CHART_HEIGHT)
@@ -130,12 +175,7 @@ fn chart_frame(
         .build();
     {
         let ticks: Vec<f64> = ticks.iter().map(|tick| tick.y).collect();
-        let x_tick_positions: Vec<f64> = x_labels
-            .iter()
-            .enumerate()
-            .filter(|(_, label)| !label.is_empty())
-            .map(|(index, _)| index as f64 / (x_labels.len() - 1) as f64)
-            .collect();
+        let tick_positions = Rc::clone(&tick_positions);
         area.set_draw_func(move |_area, cr, width, height| {
             let plot = Plot {
                 left: PADDING_SIDE,
@@ -155,13 +195,96 @@ fn chart_frame(
             }
             draw(cr, &plot);
 
+            cr.set_line_width(1.0);
             set_source(cr, AXIS_TICK);
-            for x in &x_tick_positions {
+            for x in tick_positions.borrow().iter() {
                 let pixel = plot.left + x * (plot.right - plot.left);
                 cr.move_to(pixel, plot.bottom);
                 cr.line_to(pixel, plot.bottom + 4.0);
                 let _ = cr.stroke();
             }
+        });
+    }
+
+    let uniform = matches!(x_axis, XAxis::Endpoints(_));
+    let candidates: Vec<(f64, String)> = match x_axis {
+        XAxis::Fixed(labels) => labels,
+        XAxis::Endpoints(labels) => {
+            let bins = labels.len().saturating_sub(1).max(1);
+            labels
+                .into_iter()
+                .enumerate()
+                .map(|(index, text)| (index as f64 / bins as f64, text))
+                .collect()
+        }
+    };
+    let mut entries = Vec::with_capacity(candidates.len());
+    let mut max_label_width = 0.0_f64;
+    let mut label_height = 1;
+    for (position, text) in candidates {
+        let label = gtk::Label::builder()
+            .label(&text)
+            .xalign(0.0)
+            .css_classes(["caption", "dim-label"])
+            .build();
+        let (_, natural_width, _, _) = label.measure(gtk::Orientation::Horizontal, -1);
+        let (_, natural_height, _, _) = label.measure(gtk::Orientation::Vertical, -1);
+        max_label_width = max_label_width.max(f64::from(natural_width));
+        label_height = label_height.max(natural_height);
+        entries.push(XEntry {
+            label,
+            width: f64::from(natural_width),
+            position,
+        });
+    }
+
+    // An overlay child does not affect the parent's size request, so the
+    // labels cannot feed their current positions back into the frame width.
+    // A blank spacer fixes the row height while the labels sit over the plot.
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    spacer.set_height_request(label_height);
+    let x_labels = gtk::Overlay::builder()
+        .name("chart-x-labels")
+        .hexpand(true)
+        .child(&spacer)
+        .build();
+    for entry in &entries {
+        entry.label.set_halign(gtk::Align::Start);
+        entry.label.set_valign(gtk::Align::Start);
+        entry.label.set_visible(false);
+        x_labels.add_overlay(&entry.label);
+        x_labels.set_measure_overlay(&entry.label, false);
+    }
+
+    {
+        let tick_positions = Rc::clone(&tick_positions);
+        area.connect_resize(move |area, width, _height| {
+            let plot_width = (f64::from(width) - 2.0 * PADDING_SIDE).max(1.0);
+            let stride = if uniform {
+                endpoint_stride(entries.len(), plot_width, max_label_width)
+            } else {
+                1
+            };
+            let mut visible_positions = Vec::new();
+            for (index, entry) in entries.iter().enumerate() {
+                let show = !uniform || index % stride == 0;
+                entry.label.set_visible(show);
+                if !show {
+                    continue;
+                }
+                visible_positions.push(entry.position);
+                let left = if entry.position <= 0.0 {
+                    0.0
+                } else if entry.position >= 1.0 {
+                    (plot_width - entry.width).max(0.0)
+                } else {
+                    (entry.position * plot_width - entry.width / 2.0).max(0.0)
+                };
+                entry.label.set_margin_start(left.round() as i32);
+            }
+            *tick_positions.borrow_mut() = visible_positions;
+            area.queue_draw();
         });
     }
 
@@ -172,35 +295,20 @@ fn chart_frame(
     row.append(&area);
 
     // The x labels belong to the plot, not to the whole row: inset them past
-    // the y rail (when there is one) and the plot's own side padding so
-    // "first time" starts under the first bar or point.
-    let x_row = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .name("chart-x-labels")
-        .hexpand(true)
-        .margin_start(
-            ((if axis.is_some() {
-                axis_width + 4.0
-            } else {
-                0.0
-            }) + PADDING_SIDE) as i32,
-        )
-        .margin_end(PADDING_SIDE as i32)
-        .build();
-    for (index, text) in x_labels.iter().enumerate() {
-        x_row.append(
-            &gtk::Label::builder()
-                .label(text)
-                .xalign(index as f32 / (x_labels.len() - 1) as f32)
-                .hexpand(true)
-                .css_classes(["caption", "dim-label"])
-                .build(),
-        );
-    }
+    // the y rail (when there is one) and the plot's own side padding so the
+    // first endpoint sits under the first bar's edge.
+    x_labels.set_margin_start(
+        ((if axis.is_some() {
+            axis_width + 4.0
+        } else {
+            0.0
+        }) + PADDING_SIDE) as i32,
+    );
+    x_labels.set_margin_end(PADDING_SIDE as i32);
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 2);
     root.append(&row);
-    root.append(&x_row);
+    root.append(&x_labels);
     root.upcast()
 }
 
@@ -238,17 +346,15 @@ pub fn histogram_chart(histogram: &Histogram) -> gtk::Widget {
         })
         .collect();
 
-    let first_ms = histogram.bins[0].start_ms;
-    let last_ms = histogram.bins[histogram.bins.len() - 1].end_ms;
-    let x_labels = [
-        format_time(first_ms, false),
-        if histogram.bins.len() > 1 {
-            format_time(first_ms + (last_ms - first_ms) / 2.0, false)
-        } else {
-            String::new()
-        },
-        format_time(last_ms, false),
-    ];
+    let mut endpoints: Vec<String> = histogram
+        .bins
+        .iter()
+        .map(|bin| format_time(bin.start_ms, false))
+        .collect();
+    endpoints.push(format_time(
+        histogram.bins[histogram.bins.len() - 1].end_ms,
+        false,
+    ));
 
     let bins: Vec<(f64, usize)> = histogram
         .bins
@@ -256,27 +362,32 @@ pub fn histogram_chart(histogram: &Histogram) -> gtk::Widget {
         .map(|bin| (bin.start_ms, bin.count))
         .collect();
 
-    chart_frame("histogram-chart", ticks, x_labels, move |cr, plot| {
-        let width = plot.right - plot.left;
-        let height = plot.bottom - plot.top;
-        let slot = width / bins.len() as f64;
-        let bar_width = (slot - 2.0).max(1.0);
+    chart_frame(
+        "histogram-chart",
+        ticks,
+        XAxis::Endpoints(endpoints),
+        move |cr, plot| {
+            let width = plot.right - plot.left;
+            let height = plot.bottom - plot.top;
+            let slot = width / bins.len() as f64;
+            let bar_width = (slot - 2.0).max(1.0);
 
-        set_source(cr, BAR);
-        for (index, (_, count)) in bins.iter().enumerate() {
-            if *count == 0 {
-                continue;
+            set_source(cr, BAR);
+            for (index, (_, count)) in bins.iter().enumerate() {
+                if *count == 0 {
+                    continue;
+                }
+                let bar_height = (*count as f64 / max_count) * height;
+                cr.rectangle(
+                    plot.left + index as f64 * slot + 1.0,
+                    plot.bottom - bar_height,
+                    bar_width,
+                    bar_height.max(1.0),
+                );
             }
-            let bar_height = (*count as f64 / max_count) * height;
-            cr.rectangle(
-                plot.left + index as f64 * slot + 1.0,
-                plot.bottom - bar_height,
-                bar_width,
-                bar_height.max(1.0),
-            );
-        }
-        let _ = cr.fill();
-    })
+            let _ = cr.fill();
+        },
+    )
 }
 
 /// Single/ao5/ao12 lines over solve order, with the value axis on the left.
@@ -290,9 +401,9 @@ pub fn trend_chart(trend: &Trend) -> gtk::Widget {
         })
         .collect();
     let x_labels = if trend.count == 1 {
-        [String::new(), "1".to_string(), String::new()]
+        XAxis::Fixed(vec![(0.5, "1".to_string())])
     } else {
-        ["1".to_string(), String::new(), trend.count.to_string()]
+        XAxis::Fixed(vec![(0.0, "1".to_string()), (1.0, trend.count.to_string())])
     };
 
     type ChartSegments = Vec<Vec<(f64, f64)>>;
@@ -360,4 +471,26 @@ pub fn trend_chart(trend: &Trend) -> gtk::Widget {
     legend.append(&legend_item(MessageKey::StatsAo12, "ao12"));
     root.append(&legend);
     root.upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_stride_is_uniform_and_grows_as_the_plot_narrows() {
+        // 20 bins with 40 px labels need a 68 px gap, so 500 px picks every
+        // third endpoint; 1400 px fits every endpoint.
+        assert_eq!(endpoint_stride(21, 500.0, 40.0), 3);
+        assert_eq!(endpoint_stride(21, 1400.0, 40.0), 1);
+    }
+
+    #[test]
+    fn endpoint_stride_prefers_landing_on_the_last_endpoint_without_losing_labels() {
+        // Over 12 bins, strides 5 and 6 both give 3 labels; 6 lands on the
+        // last endpoint.
+        assert_eq!(endpoint_stride(13, 200.0, 40.0), 6);
+        // Too narrow for intermediate labels: still show both ends.
+        assert_eq!(endpoint_stride(21, 80.0, 40.0), 20);
+    }
 }
