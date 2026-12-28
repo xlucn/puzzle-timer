@@ -237,7 +237,6 @@ pub fn message(key: MessageKey) -> Message {
             "Only improvements count. Each row shows when it was set and how long it stood.",
         ),
         MessageKey::StatsRecordsNone => Message::Text("No record yet"),
-        MessageKey::StatsRecordsCurrent => Message::Text("still standing"),
         MessageKey::StatsRecordsSetDate => Message::Text("Set {date}"),
         MessageKey::StatsRecordsSetSolve => Message::Text("Set at #{number}"),
         MessageKey::StatsRecordsHeldDays => Message::Plural {

@@ -231,7 +231,6 @@ pub enum MessageKey {
     StatsRecordsGroup,
     StatsRecordsDescription,
     StatsRecordsNone,
-    StatsRecordsCurrent,
     StatsRecordsSetDate,
     StatsRecordsSetSolve,
     StatsRecordsHeldDays,
@@ -297,7 +296,7 @@ pub enum MessageKey {
 impl MessageKey {
     /// Every key, in declaration order: what the template generator and the
     /// catalog tests walk.
-    pub const ALL: [MessageKey; 228] = [
+    pub const ALL: [MessageKey; 227] = [
         MessageKey::AppName,
         MessageKey::AppAboutComments,
         MessageKey::AppAboutBuiltWith,
@@ -465,7 +464,6 @@ impl MessageKey {
         MessageKey::StatsRecordsGroup,
         MessageKey::StatsRecordsDescription,
         MessageKey::StatsRecordsNone,
-        MessageKey::StatsRecordsCurrent,
         MessageKey::StatsRecordsSetDate,
         MessageKey::StatsRecordsSetSolve,
         MessageKey::StatsRecordsHeldDays,

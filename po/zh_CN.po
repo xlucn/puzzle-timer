@@ -661,10 +661,6 @@ msgstr "个人记录历史，包括创造时间和保持时长。"
 msgid "No record yet"
 msgstr "尚未产生纪录"
 
-#: src/locales/en.rs:244
-msgid "still standing"
-msgstr "仍在保持"
-
 #: src/locales/en.rs:245
 msgid "Set {date}"
 msgstr "创造于 {date}"

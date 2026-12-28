@@ -83,7 +83,7 @@ fn value_classes(text: &str) -> Vec<&'static str> {
     }
 }
 
-/// `Set 14 Mar 2025` / `Set at #143`, plus how long the record was held.
+/// `Set 14 Mar 2025` / `Set at #143`, plus how long an older record was held.
 fn record_status(record: &PbRecord, next: Option<&PbRecord>, total: usize) -> String {
     let set = if record.set_at_ms > 0.0 {
         t(
@@ -98,7 +98,7 @@ fn record_status(record: &PbRecord, next: Option<&PbRecord>, total: usize) -> St
     };
 
     let Some(next) = next else {
-        return format!("{set} · {}", t0(MessageKey::StatsRecordsCurrent));
+        return set;
     };
 
     let held = match held_days(record) {
