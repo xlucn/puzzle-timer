@@ -112,15 +112,24 @@ fn beep_dir() -> Option<&'static Path> {
     .as_deref()
 }
 
+fn wav_len(pulses: u32) -> u64 {
+    let sample_count = (pulses as usize)
+        * (SAMPLE_RATE as usize * PULSE_MS as usize).div_ceil(1000)
+        + (pulses as usize).saturating_sub(1)
+            * (SAMPLE_RATE as usize * GAP_MS as usize).div_ceil(1000);
+    44 + (sample_count * 2) as u64
+}
+
 fn wav_for(pulses: u32) -> Option<PathBuf> {
     let dir = beep_dir()?;
     let file = dir.join(format!("puzzle-timer-beep-{pulses}.wav"));
-    let bytes = wav_bytes(pulses);
+    let expected_len = wav_len(pulses);
     if let Ok(metadata) = fs::symlink_metadata(&file) {
-        if metadata.file_type().is_file() && metadata.len() == bytes.len() as u64 {
+        if metadata.file_type().is_file() && metadata.len() == expected_len {
             return Some(file);
         }
     }
+    let bytes = wav_bytes(pulses);
     // Write next to the target and rename, so a crash cannot leave a partial
     // WAV that the next run would treat as cached.
     let temp = dir.join(format!(
@@ -264,6 +273,8 @@ mod tests {
         assert!(two.len() > one.len());
         // 44-byte header plus 16-bit samples.
         assert_eq!((one.len() - 44) % 2, 0);
+        assert_eq!(one.len() as u64, wav_len(1));
+        assert_eq!(two.len() as u64, wav_len(2));
     }
 
     #[test]
