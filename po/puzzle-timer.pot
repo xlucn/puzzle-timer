@@ -854,11 +854,11 @@ msgid "Open the statistics dialog"
 msgstr ""
 
 #: src/locales/en.rs:303
-msgid "Open the keyboard reference"
+msgid "Open the shortcuts dialog"
 msgstr ""
 
 #: src/locales/en.rs:304
-msgid "Open preferences"
+msgid "Open the preferences dialog"
 msgstr ""
 
 #: src/locales/en.rs:305

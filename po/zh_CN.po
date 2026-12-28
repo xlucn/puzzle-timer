@@ -843,12 +843,12 @@ msgid "Open the statistics dialog"
 msgstr "打开统计对话框"
 
 #: src/locales/en.rs:308
-msgid "Open the keyboard reference"
-msgstr "打开键盘快捷键参考"
+msgid "Open the shortcuts dialog"
+msgstr "打开快捷键对话框"
 
 #: src/locales/en.rs:309
-msgid "Open preferences"
-msgstr "打开首选项"
+msgid "Open the preferences dialog"
+msgstr "打开首选项对话框"
 
 #: src/locales/en.rs:310
 msgid "Toggle fullscreen"
