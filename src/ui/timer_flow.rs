@@ -28,6 +28,7 @@ impl App {
         let now = now_ms();
         self.timer.borrow_mut().update(now);
         self.render_frame();
+        self.schedule_next_tick();
     }
 
     /// What one frame shows: the readout, and whether the chrome hides.
@@ -37,38 +38,46 @@ impl App {
         self.apply_timer_focus(&snapshot);
     }
 
-    /// The 16 ms frame only runs while it has something to animate: a hold in
-    /// progress, an inspection counting down, or a solve being timed. Every
-    /// other state is static — a cleared readout, an armed timer waiting for
-    /// the release — and does not need a frame.
-    pub(super) fn needs_tick(&self) -> bool {
-        let snapshot = self.timer.borrow().snapshot(now_ms());
-        matches!(
-            snapshot.state,
-            TimerState::Holding | TimerState::Inspecting | TimerState::Running
-        ) || (snapshot.state == TimerState::Ready && snapshot.inspection_ms > 0.0)
+    /// How long until the next repaint is needed: the frame interval while a
+    /// solve is running, otherwise the exact hold deadline or inspection
+    /// second from the core timer. Every other state is static.
+    fn next_tick_delay(&self) -> Option<std::time::Duration> {
+        let now = now_ms();
+        let timer = self.timer.borrow();
+        if timer.state() == TimerState::Running {
+            return Some(std::time::Duration::from_millis(TICK_MS));
+        }
+        timer
+            .next_event_in(now)
+            .map(|delay_ms| std::time::Duration::from_millis((delay_ms.ceil() as u64).max(1)))
     }
 
-    /// Repaint once and keep the frame running only while it is needed.
-    pub(super) fn ensure_ticking(&self) {
-        self.render_frame();
-        if self.tick_source.borrow().is_some() || !self.needs_tick() {
-            return;
+    /// Replace the pending timer wake-up with the one the current state needs.
+    fn schedule_next_tick(&self) {
+        if let Some(id) = self.tick_source.borrow_mut().take() {
+            id.remove();
         }
+        let Some(delay) = self.next_tick_delay() else {
+            return;
+        };
         let slot = self.slot.clone();
-        let id = glib::timeout_add_local(std::time::Duration::from_millis(TICK_MS), move || {
+        let id = glib::timeout_add_local(delay, move || {
             let Some(app) = slot.borrow().clone() else {
                 return glib::ControlFlow::Break;
             };
+            // One-shot: `tick` schedules the next wake-up after updating state.
+            *app.tick_source.borrow_mut() = None;
             app.tick();
-            if app.needs_tick() {
-                glib::ControlFlow::Continue
-            } else {
-                *app.tick_source.borrow_mut() = None;
-                glib::ControlFlow::Break
-            }
+            glib::ControlFlow::Break
         });
         *self.tick_source.borrow_mut() = Some(id);
+    }
+
+    /// Repaint once and arm the next wake-up only when the timer will change
+    /// without further input.
+    pub(super) fn ensure_ticking(&self) {
+        self.render_frame();
+        self.schedule_next_tick();
     }
 
     /// Arming, inspection and solving are the timer's own view: hide the

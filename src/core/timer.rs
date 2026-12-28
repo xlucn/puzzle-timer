@@ -470,6 +470,38 @@ impl Timer {
         }
     }
 
+    /// Milliseconds from `now` until a non-running timer next needs an
+    /// `update`: the hold reaching its threshold, or the inspection countdown
+    /// reaching its next whole second (which carries the cues and the +2/DNF
+    /// boundaries). `None` when nothing changes without input; a running solve
+    /// is driven by the caller's frame interval instead.
+    pub fn next_event_in(&self, now: f64) -> Option<f64> {
+        if self.state == TimerState::Running {
+            return None;
+        }
+        let hold = (self.state == TimerState::Holding)
+            .then(|| (self.hold_started_at + self.config.hold_threshold_ms - now).max(0.0));
+        let inspection = self.next_inspection_event_in(now);
+        match (hold, inspection) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
+    }
+
+    fn next_inspection_event_in(&self, now: f64) -> Option<f64> {
+        if self.inspection_started_at <= 0.0 {
+            return None;
+        }
+        let elapsed = (now - self.inspection_started_at).max(0.0);
+        if elapsed >= INSPECTION_DNF_MS {
+            return None;
+        }
+        let next_second = ((elapsed / 1000.0).floor() * 1000.0 + 1000.0).min(INSPECTION_DNF_MS);
+        Some((self.inspection_started_at + next_second - now).max(0.0))
+    }
+
     /// Back to a clean idle state; clears the last result.
     pub fn reset(&mut self, now: f64) {
         self.pressed.clear();
@@ -1423,5 +1455,33 @@ mod tests {
         assert!(!timer.external_mode());
         assert_eq!(timer.state(), TimerState::Stopped);
         assert_eq!(timer.last_result_ms(), Some(1_500.0));
+    }
+
+    #[test]
+    fn next_event_is_the_hold_deadline_or_the_next_inspection_second() {
+        let mut timer = no_inspection();
+        assert_eq!(timer.next_event_in(T0), None);
+        timer.key_down("space", T0);
+        assert_eq!(timer.next_event_in(T0), Some(H));
+        timer.update(T0 + H);
+        assert_eq!(timer.state(), TimerState::Ready);
+        assert_eq!(timer.next_event_in(T0 + H), None);
+
+        let mut timer = Timer::new();
+        let t0 = start_inspection(&mut timer, T0);
+        assert_eq!(timer.next_event_in(t0), Some(1_000.0));
+        assert_eq!(timer.next_event_in(t0 + 8_000.0), Some(1_000.0));
+        assert_eq!(timer.next_event_in(t0 + 16_999.0), Some(1.0));
+        assert_eq!(timer.next_event_in(t0 + 17_000.0), None);
+
+        // A hold during inspection wakes for whichever boundary is sooner.
+        timer.key_down("space", t0 + 9_100.0);
+        assert_eq!(timer.next_event_in(t0 + 9_100.0), Some(H));
+        timer.update(t0 + 9_100.0 + H);
+        assert_eq!(timer.state(), TimerState::Ready);
+        assert_eq!(
+            timer.next_event_in(t0 + 9_100.0 + H),
+            Some(1_000.0 - (100.0 + H))
+        );
     }
 }
