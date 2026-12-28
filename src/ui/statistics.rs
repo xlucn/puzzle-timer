@@ -8,6 +8,9 @@
 //! The tab strip sits in the header while there is room and moves to a bottom
 //! bar with the dialog's own title above it when the dialog is squeezed.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -759,33 +762,7 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
     build(parent, &session)
 }
 
-fn build(parent: &impl IsA<gtk::Widget>, session: &Session) {
-    let solves = session.solves();
-    let now = super::wall_now_ms();
-    let stats = session_stats(solves);
-    let days = activity(solves, now);
-
-    // ---- summary -----------------------------------------------------------
-    let summary = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(18)
-        .margin_start(24)
-        .margin_end(24)
-        .margin_bottom(18)
-        .build();
-    summary.append(&averages_group(&stats, solves));
-    summary.append(&overview_group(&stats, &days, solves.len()));
-    summary.append(&records_group(solves, &stats));
-
-    // ---- charts ------------------------------------------------------------
-    let charts = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(18)
-        .margin_start(12)
-        .margin_end(12)
-        .margin_top(12)
-        .margin_bottom(18)
-        .build();
+fn populate_charts(charts: &gtk::Box, stats: &SessionStats, days: &Activity, now: f64) {
     let distribution = histogram(&stats.times);
     let trend_data = trend_from_values(
         &stats.times,
@@ -804,7 +781,7 @@ fn build(parent: &impl IsA<gtk::Widget>, session: &Session) {
             trend_chart(trend_data),
         ));
     }
-    let recent = heatmap_section(&days, now);
+    let recent = heatmap_section(days, now);
     if let Some(recent) = &recent {
         charts.append(recent);
     }
@@ -817,6 +794,37 @@ fn build(parent: &impl IsA<gtk::Widget>, session: &Session) {
                 .build(),
         );
     }
+}
+
+fn build(parent: &impl IsA<gtk::Widget>, session: &Session) {
+    let solves = session.solves();
+    let now = super::wall_now_ms();
+    let stats = Rc::new(session_stats(solves));
+    let days = Rc::new(activity(solves, now));
+
+    // ---- summary -----------------------------------------------------------
+    let summary = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(18)
+        .margin_start(24)
+        .margin_end(24)
+        .margin_bottom(18)
+        .build();
+    summary.append(&averages_group(&stats, solves));
+    summary.append(&overview_group(&stats, &days, solves.len()));
+    summary.append(&records_group(solves, &stats));
+
+    // ---- charts ------------------------------------------------------------
+    // The charts and the heat map are the most expensive part of the dialog
+    // and start on a hidden tab: build them only when that tab is first shown.
+    let charts = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(18)
+        .margin_start(12)
+        .margin_end(12)
+        .margin_top(12)
+        .margin_bottom(18)
+        .build();
 
     // ---- tabs --------------------------------------------------------------
     let stack = adw::ViewStack::new();
@@ -832,6 +840,31 @@ fn build(parent: &impl IsA<gtk::Widget>, session: &Session) {
         &t0(MessageKey::StatsTabCharts),
         "decrease-symbolic",
     );
+
+    let charts_populated = Rc::new(Cell::new(false));
+    let populate: Rc<dyn Fn()> = {
+        let charts = charts.clone();
+        let stats = Rc::clone(&stats);
+        let days = Rc::clone(&days);
+        Rc::new(move || {
+            if charts_populated.replace(true) {
+                return;
+            }
+            populate_charts(&charts, &stats, &days, now);
+        })
+    };
+    {
+        let populate = Rc::clone(&populate);
+        stack.connect_visible_child_name_notify(move |stack| {
+            if stack.visible_child_name().as_deref() == Some("charts") {
+                populate();
+            }
+        });
+    }
+    {
+        let populate = Rc::clone(&populate);
+        charts.connect_map(move |_| populate());
+    }
 
     // The documented ViewSwitcher pairing: the tabs live in the header while
     // there is room, and the breakpoint swaps them for a bottom bar rather
