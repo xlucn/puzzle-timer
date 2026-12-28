@@ -45,12 +45,105 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
+use std::fmt;
 
 use crate::core::preferences::{PREFERENCES_FILE_VERSION, Preferences, normalize_preferences};
 use crate::core::scramble_types::is_scramble_type;
 use crate::core::session::{MAX_COMMENT_LENGTH, Solve};
 use crate::core::session_library::{MAX_ID_LENGTH, MAX_NAME_LENGTH, SessionEntry};
+
+struct ParsedSession {
+    version: Option<u64>,
+    solves: Option<ParsedSolves>,
+}
+
+struct ParsedSolves {
+    solves: Vec<Solve>,
+    skipped: usize,
+}
+
+/// Read a session object one solve at a time: each entry is parsed from a
+/// temporary `Value` and consumed immediately, so opening a large session
+/// does not retain a second JSON tree alongside the `Solve` records.
+impl<'de> serde::Deserialize<'de> for ParsedSession {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_map(SessionVisitor)
+    }
+}
+
+struct SessionVisitor;
+
+impl<'de> Visitor<'de> for SessionVisitor {
+    type Value = ParsedSession;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a session object")
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut version = None;
+        let mut solves = None;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "version" => {
+                    let value: Value = map.next_value()?;
+                    version = value.as_u64();
+                }
+                "solves" => solves = Some(map.next_value_seed(SolvesSeed)?),
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(ParsedSession { version, solves })
+    }
+}
+
+struct SolvesSeed;
+
+impl<'de> DeserializeSeed<'de> for SolvesSeed {
+    type Value = ParsedSolves;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_seq(SolvesVisitor)
+    }
+}
+
+struct SolvesVisitor;
+
+impl<'de> Visitor<'de> for SolvesVisitor {
+    type Value = ParsedSolves;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a list of solves")
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let mut solves = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+        let mut skipped = 0;
+        while let Some(value) = seq.next_element::<Value>()? {
+            match solve_from(value) {
+                Some(solve) => solves.push(solve),
+                None => skipped += 1,
+            }
+        }
+        Ok(ParsedSolves { solves, skipped })
+    }
+}
 
 /// The index file's shape, written field by field so it reads exactly like
 /// v0.3.0's: `version` first. `json!` would sort the keys instead.
@@ -276,48 +369,33 @@ impl Store {
             }
         };
 
-        let mut parsed: Value = match serde_json::from_str(&raw) {
+        let parsed: ParsedSession = match serde_json::from_str(&raw) {
             Ok(parsed) => parsed,
-            Err(_) => {
+            Err(error) => {
+                let why = match error.classify() {
+                    serde_json::error::Category::Syntax | serde_json::error::Category::Eof => {
+                        "not valid JSON"
+                    }
+                    _ => "unrecognised format",
+                };
                 return LoadResult {
                     solves: Vec::new(),
-                    notice: Some(self.set_aside(&file, "not valid JSON")),
+                    notice: Some(self.set_aside(&file, why)),
                 };
             }
         };
-        let Some(object) = parsed.as_object_mut() else {
-            return LoadResult {
-                solves: Vec::new(),
-                notice: Some(self.set_aside(&file, "unrecognised format")),
-            };
-        };
-        if object.get("version").and_then(Value::as_u64) != Some(SESSION_FILE_VERSION) {
+        if parsed.version != Some(SESSION_FILE_VERSION) {
             return LoadResult {
                 solves: Vec::new(),
                 notice: Some(self.set_aside(&file, "unrecognised format")),
             };
         }
-        let Some(entries) = object.remove("solves") else {
+        let Some(ParsedSolves { solves, skipped }) = parsed.solves else {
             return LoadResult {
                 solves: Vec::new(),
                 notice: Some(self.set_aside(&file, "unrecognised format")),
             };
         };
-        let Value::Array(entries) = entries else {
-            return LoadResult {
-                solves: Vec::new(),
-                notice: Some(self.set_aside(&file, "unrecognised format")),
-            };
-        };
-
-        let mut solves = Vec::with_capacity(entries.len());
-        let mut skipped = 0;
-        for entry in entries {
-            match solve_from(entry) {
-                Some(solve) => solves.push(solve),
-                None => skipped += 1,
-            }
-        }
 
         let notice = (skipped > 0).then(|| {
             // Keep a full copy of the original before any later save replaces
