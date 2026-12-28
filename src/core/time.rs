@@ -57,6 +57,27 @@ pub fn format_average(ms: f64) -> String {
     format_time((ms / 10.0).round() * 10.0, false)
 }
 
+fn push_two_digits(out: &mut String, value: u64) {
+    out.push((b'0' + (value / 10) as u8) as char);
+    out.push((b'0' + (value % 10) as u8) as char);
+}
+
+fn push_decimal(out: &mut String, mut value: u64) {
+    let mut digits = [0u8; 20];
+    let mut start = digits.len();
+    loop {
+        start -= 1;
+        digits[start] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    for &digit in &digits[start..] {
+        out.push(digit as char);
+    }
+}
+
 /// The timer display: truncated, never rounded up.
 pub fn format_time(ms: f64, use_ms: bool) -> String {
     let ms = if !ms.is_finite() || ms < 0.0 { 0.0 } else { ms };
@@ -70,14 +91,22 @@ pub fn format_time(ms: f64, use_ms: bool) -> String {
     let seconds = total_seconds % 60;
     let minutes = total_seconds / 60;
 
-    let fraction_str = format!("{fraction:0width$}", width = if use_ms { 3 } else { 2 });
-    let seconds_str = format!("{seconds:02}");
-
+    let mut out = String::with_capacity(16);
     if minutes > 0 {
-        format!("{minutes}:{seconds_str}.{fraction_str}")
+        push_decimal(&mut out, minutes);
+        out.push(':');
+        push_two_digits(&mut out, seconds);
     } else {
-        format!("{seconds}.{fraction_str}")
+        push_decimal(&mut out, seconds);
     }
+    out.push('.');
+    if use_ms {
+        out.push((b'0' + (fraction / 100) as u8) as char);
+        push_two_digits(&mut out, fraction % 100);
+    } else {
+        push_two_digits(&mut out, fraction);
+    }
+    out
 }
 
 /// Wall-clock stamp for the solve list:
