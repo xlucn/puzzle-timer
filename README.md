@@ -71,10 +71,10 @@ yay -S puzzle-timer-git
 #### Nightly builds
 
 GitHub Actions publishes nightly builds for
-- x86_64 Linux (glibc), binary and Flatpak
-- aarch64 Linux (glibc), binary and Flatpak
-- aarch64 Linux (musl)
-- x86_64 Windows (MSVC), two version with different js engines.
+- x86_64 Linux: Debian package and Flatpak
+- aarch64 Linux: Alpine package
+- macOS: app bundles for Apple Silicon and Intel Macs
+- x86_64 Windows (MSVC): installers with two different JavaScript engines.
 
 ### Build from source
 

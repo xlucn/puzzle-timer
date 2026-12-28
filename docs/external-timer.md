@@ -36,7 +36,8 @@ timer is detected.
   mouse and touch controls and appends **(timer unavailable)** to the hint under
   the timer. When a timer is connected and the local timer is idle or stopped,
   external timer mode resumes.
-- WCA inspection is disabled while external timer mode is active.
+- WCA inspection is disabled while the external timer is driving the solve;
+  its settings remain available for the keyboard, mouse and touch fallback.
 - Reset the timer to clear the result and return the app to idle.
 - If you change the input source while capturing, the app restarts capture on
   the new source and stays on local controls until the new source sends a

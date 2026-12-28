@@ -32,23 +32,24 @@ catalogs and a scramble engine. JavaScriptCoreGTK is not available in the
 Windows GTK runtime, so the default build uses the parity-checked V8 backend
 (`--features v8-engine`).
 
-Each build is a portable zip:
+Each build is a per-user installer:
 
-- `puzzle-timer-…-windows-x86_64.zip` — extract it anywhere and double-click
-  `Puzzle Timer.exe`. It is a small launcher that points the app at the GTK
-  runtime in the same folder; there is no `.cmd` or PowerShell script, and
-  deleting the folder removes the app.
+- `puzzle-timer-…-windows-x86_64-setup.exe` — installs the app under
+  `%LOCALAPPDATA%\Programs\PuzzleTimer` with Start Menu shortcuts and an
+  optional desktop shortcut. `Puzzle Timer.exe` is a small launcher that points
+  the app at the GTK runtime in the same folder; there is no `.cmd` or
+  PowerShell script.
 
 The bundle ships only the GTK runtime DLLs the app loads, plus the English and
-Chinese catalogs; the lite build's unpacked folder is about 40 MB instead of a
+Chinese catalogs; the lite build's installed files are about 40 MB instead of a
 full GTK install. The default build adds the V8 engine to its executable.
 
-The `…-lite` files are the same app on the script engine Windows already ships
-(`chakra.dll`), so the executable is much smaller. The trade-off is the first
-scramble of a type: that engine compiles a type's solver when it is first used,
-which is quick for the 3×3 but can take many seconds for Roux, MegaMinx and a
-few others. The type chooser marks those rows (slow). The default V8 files do
-not have that pause. To build that variant
+The `…-lite-setup.exe` installer is the same app on the script engine Windows
+already ships (`chakra.dll`), so the executable is much smaller. The trade-off
+is the first scramble of a type: that engine compiles a type's solver when it is
+first used, which is quick for the 3×3 but can take many seconds for Roux,
+MegaMinx and a few others. The type chooser marks those rows (slow). The
+default V8 installer does not have that pause. To build that variant
 yourself on Windows, pass `--features chakra-engine`; it is Windows-only and
 cannot be combined with `v8-engine`.
 

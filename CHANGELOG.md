@@ -5,21 +5,43 @@ Notable changes to this project, most recent first.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.0] — 2026-12-28
 
-This release adds support for Stackmat-like timers, and fixes a number of issues.
+This release adds support for Stackmat-like timers, native packages for more
+platforms, and the app is more polished with a lot of fixes.
+
+More details about the packaging: we have packages for Linux, MacOS and Windows.
+Tested on Arch Linux x86_64, Nura (aka postmarketOS, which is mobile arm64),
+Windows 11, MacOS x86_64, but not yet tested on MacOS arm64, which require
+actual hardware that I don't have.
 
 ### Added
 
-- Nightly builds include an aarch64 Linux tarball for musl-based systems.
 - Support for Stackmat-compatible external timers through an audio input.
+- Packaging for a lot of platforms: Debian x86_64 package, Alpine aarch64
+  package, macOS app bundles for Apple Silicon and Intel Macs, and Windows
+  installers with a lite variant.
 - A notice when data cannot be saved, with details written to the log.
 
 ### Changed
 
+- Hold time now defaults to 0.55 seconds.
 - Stackmat timer mode falls back to keyboard, mouse and touch controls when no
   timer signal is detected, and resumes when packets return while idle.
+- An unavailable external timer is noted in the timer hint instead of a toast.
+- WCA inspection settings remain available when a Stackmat timer is enabled,
+  for the keyboard, mouse and touch fallback.
+- Session name dialogs shows less useless messages.
+- Personal bests simplification, and impossible targets show "Never" instead of "-".
+- Large averages appear only when a session has enough solves for them.
+- The time distribution chart shows solve counts and labels bin endpoints
+  clearly.
+- The activity heatmap labels every weekday.
 - The app icon artwork has been updated.
+- Linux builds are distributed as Debian, Alpine and Flatpak packages instead
+  of tarballs, and Windows builds use installers instead of portable ZIPs.
+- The app does less work while timing and when saving, loading or showing
+  statistics for large sessions.
 
 ### Fixed
 
@@ -55,7 +77,7 @@ a big sweep of the codebase. I have not discovered or tested all of them.
 
 ## [0.5.0] — 2026-12-12
 
-This release focuses on packaging. Meson build system has been added. The app is now packaged in [AUR].
+This release focuses on packaging. Meson build system has been added. The app is now packaged in [AUR](https://aur.archlinux.org/packages/puzzle-timer-git).
 
 Github Actions publishes a nightly build for Linux (both binary package and flatpak package)
 and Windows (portable builds, including a normal version with v8 javascript engine bundled,
@@ -251,8 +273,9 @@ Scaffold and a basic timer.
 - GTK 4 + libadwaita through node-gtk, written in TypeScript.
 - Basic timer. Hold Space and release to start, press to stop.
 
-[AUR]: https://aur.archlinux.org/packages/puzzle-timer-git
-[Unreleased]: https://github.com/xlucn/puzzle-timer/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/xlucn/puzzle-timer/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/xlucn/puzzle-timer/tree/v0.6.0
+[0.5.0]: https://github.com/xlucn/puzzle-timer/tree/v0.5.0
 [0.4.0]: https://github.com/xlucn/puzzle-timer/tree/v0.4.0
 [0.3.0]: https://github.com/xlucn/puzzle-timer/tree/v0.3.0
 [0.2.1]: https://github.com/xlucn/puzzle-timer/tree/v0.2.1

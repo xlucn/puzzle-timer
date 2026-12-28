@@ -56,6 +56,32 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.6.0" date="2026-12-28">
+      <description>
+        <p>
+          This release adds Stackmat-like timer support, native packages for
+          more platforms, and fixes a number of issues.
+        </p>
+        <ul>
+          <li>Stackmat-compatible external timers through an audio input, with
+          fallback to keyboard, mouse and touch controls.</li>
+          <li>Debian x86_64 and Alpine aarch64 packages, macOS app bundles for
+          Apple Silicon and Intel Macs, and Windows installers, including a
+          lite variant.</li>
+          <li>Hold time defaults to 0.55 seconds and can be reset from
+          Preferences.</li>
+          <li>Clearer statistics: solve counts and bin endpoints on the time
+          distribution chart, every weekday in the activity heatmap, and large
+          averages only when a session is long enough.</li>
+          <li>WCA inspection settings remain available when a Stackmat timer
+          is enabled.</li>
+          <li>Performance improvements for timing, saving, loading and
+          statistics on large sessions.</li>
+          <li>Fixes for unreadable data, saving, imports, charts, dialogs and
+          the scramble engine.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-12">
       <description>
         <p>
