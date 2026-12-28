@@ -93,7 +93,7 @@ pub enum MessageKey {
     TimerHintRunning,
     TimerHintExternalIdle,
     TimerHintExternalRunning,
-    TimerHintExternalNoSignal,
+    TimerHintUnavailable,
     ScrambleGenerating,
     ScrambleDiagram,
     ScrambleClickToExpand,
@@ -291,14 +291,13 @@ pub enum MessageKey {
     ToastSessionFileUnreadable,
     ToastSessionListUnreadable,
     ToastSettingsUnreadable,
-    ToastTimerInputFailed,
     ToastSaveFailed,
 }
 
 impl MessageKey {
     /// Every key, in declaration order: what the template generator and the
     /// catalog tests walk.
-    pub const ALL: [MessageKey; 229] = [
+    pub const ALL: [MessageKey; 228] = [
         MessageKey::AppName,
         MessageKey::AppAboutComments,
         MessageKey::AppAboutBuiltWith,
@@ -328,7 +327,7 @@ impl MessageKey {
         MessageKey::TimerHintRunning,
         MessageKey::TimerHintExternalIdle,
         MessageKey::TimerHintExternalRunning,
-        MessageKey::TimerHintExternalNoSignal,
+        MessageKey::TimerHintUnavailable,
         MessageKey::ScrambleGenerating,
         MessageKey::ScrambleDiagram,
         MessageKey::ScrambleClickToExpand,
@@ -526,7 +525,6 @@ impl MessageKey {
         MessageKey::ToastSessionFileUnreadable,
         MessageKey::ToastSessionListUnreadable,
         MessageKey::ToastSettingsUnreadable,
-        MessageKey::ToastTimerInputFailed,
         MessageKey::ToastSaveFailed,
     ];
 }

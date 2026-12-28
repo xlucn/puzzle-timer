@@ -33,9 +33,9 @@ timer is detected.
 - Start and stop the solve on the timer. Keyboard, mouse and touch start/stop
   are ignored while external timer mode is active.
 - If no valid timer is detected for three seconds, the app falls back to keyboard,
-  mouse and touch controls and shows **No timer signal — check the timer is on
-  and try another input source**. When a timer is connected and the local timer is
-  idle or stopped, external timer mode resumes.
+  mouse and touch controls and appends **(timer unavailable)** to the hint under
+  the timer. When a timer is connected and the local timer is idle or stopped,
+  external timer mode resumes.
 - WCA inspection is disabled while external timer mode is active.
 - Reset the timer to clear the result and return the app to idle.
 - If you change the input source while capturing, the app restarts capture on
@@ -44,8 +44,8 @@ timer is detected.
 
 ## Troubleshooting
 
-If the app shows the **No timer signal** message or returns to keyboard
-controls, it has not received a valid packet for three seconds.
+If the hint under the timer says **(timer unavailable)** or the app returns to
+keyboard controls, it has not received a valid packet for three seconds.
 
 - Check that the timer is on and awake. It powers off after ten minutes
   without use.

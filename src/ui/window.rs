@@ -301,7 +301,7 @@ pub fn build_window(application: &adw::Application) {
         timer_input: RefCell::new(None),
         timer_input_epoch: Cell::new(0),
         timer_input_last_packet: Cell::new(None),
-        timer_input_no_signal: Cell::new(false),
+        timer_input_unavailable: Cell::new(false),
     });
     *slot.borrow_mut() = Some(Rc::clone(&app));
 

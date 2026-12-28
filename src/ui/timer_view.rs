@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 
-use crate::core::i18n::{MessageKey, t0};
+use crate::core::i18n::{MessageKey, Param, t, t0};
 use crate::core::time::{format_inspection, format_solve, format_time};
 use crate::core::timer::{INSPECTION_DNF_MS, TimerSnapshot, TimerState};
 
@@ -45,7 +45,7 @@ pub struct TimerView {
     font: FontSize,
     chrome_visible: Cell<bool>,
     external_input: Cell<bool>,
-    no_signal: Cell<bool>,
+    unavailable: Cell<bool>,
 }
 
 impl TimerView {
@@ -80,7 +80,7 @@ impl TimerView {
             font: FontSize::new(".timer-display"),
             chrome_visible: Cell::new(true),
             external_input: Cell::new(false),
-            no_signal: Cell::new(false),
+            unavailable: Cell::new(false),
         })
     }
 
@@ -90,10 +90,9 @@ impl TimerView {
         self.external_input.set(external);
     }
 
-    /// Whether the external capture has gone quiet long enough to warn that
-    /// the timer, cable or input source is wrong.
-    pub fn set_no_signal(&self, no_signal: bool) {
-        self.no_signal.set(no_signal);
+    /// Whether the configured external timer is currently unavailable.
+    pub fn set_unavailable(&self, unavailable: bool) {
+        self.unavailable.set(unavailable);
     }
 
     /// Hide the hint and the averages for the distraction-free timer view; the
@@ -135,11 +134,8 @@ impl TimerView {
         }
         self.label.set_css_classes(&classes);
         let external = self.external_input.get();
-        let no_signal = external && self.no_signal.get();
         let hint = if external {
-            if no_signal {
-                MessageKey::TimerHintExternalNoSignal
-            } else if snapshot.state == TimerState::Running {
+            if snapshot.state == TimerState::Running {
                 MessageKey::TimerHintExternalRunning
             } else {
                 MessageKey::TimerHintExternalIdle
@@ -147,11 +143,15 @@ impl TimerView {
         } else {
             hint_for(snapshot.state)
         };
-        self.hint.set_label(&t0(hint));
-        let mut hint_classes = vec!["dim-label"];
-        if no_signal {
-            hint_classes.push("error");
-        }
-        self.hint.set_css_classes(&hint_classes);
+        let hint = t0(hint);
+        self.hint.set_label(&if self.unavailable.get() {
+            t(
+                MessageKey::TimerHintUnavailable,
+                &[("hint", Param::Text(&hint))],
+            )
+        } else {
+            hint
+        });
+        self.hint.set_css_classes(&["dim-label"]);
     }
 }

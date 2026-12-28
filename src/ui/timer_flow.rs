@@ -132,9 +132,8 @@ impl App {
         // the user out of starting a solve.
         self.timer.borrow_mut().set_external_mode(false, now_ms());
         self.timer_view.set_external_mode(false);
-        self.timer_view.set_no_signal(false);
         self.timer_input_last_packet.set(None);
-        self.timer_input_no_signal.set(false);
+        self.set_timer_unavailable(false);
         self.ensure_ticking();
 
         // Retire the old stream before starting a new one. Its pending event
@@ -157,7 +156,8 @@ impl App {
             })
         {
             eprintln!("[stackmat] could not start the capture thread: {error}");
-            self.toast_timer_input_failed();
+            self.set_timer_unavailable(true);
+            self.ensure_ticking();
             return;
         }
         let slot = self.slot.clone();
@@ -223,13 +223,11 @@ impl App {
                         .timer_input_last_packet
                         .get()
                         .is_none_or(|at| now_ms() - at >= TIMER_SIGNAL_TIMEOUT_MS);
-                    if silent != app.timer_input_no_signal.get() {
+                    if silent != app.timer_input_unavailable.get() {
                         if silent {
                             app.fall_back_to_local_timer(now_ms());
-                            app.toast_timer_no_signal();
                         }
-                        app.timer_input_no_signal.set(silent);
-                        app.timer_view.set_no_signal(silent);
+                        app.set_timer_unavailable(silent);
                         app.render_frame();
                     }
                     glib::ControlFlow::Continue
@@ -238,12 +236,16 @@ impl App {
             Err(detail) => {
                 eprintln!("[stackmat] {detail}");
                 self.timer_input_last_packet.set(None);
-                self.timer_input_no_signal.set(false);
-                self.timer_view.set_no_signal(false);
+                self.set_timer_unavailable(true);
                 self.ensure_ticking();
-                self.toast_timer_input_failed();
             }
         }
+    }
+
+    /// Mark the configured external timer as unavailable in the hint line.
+    fn set_timer_unavailable(&self, unavailable: bool) {
+        self.timer_input_unavailable.set(unavailable);
+        self.timer_view.set_unavailable(unavailable);
     }
 
     /// Leave external mode for the local timer, abandoning a running external
@@ -264,8 +266,8 @@ impl App {
             StackmatEvent::Packet(packet) => {
                 let now = now_ms();
                 self.timer_input_last_packet.set(Some(now));
-                if self.timer_input_no_signal.replace(false) {
-                    self.timer_view.set_no_signal(false);
+                if self.timer_input_unavailable.get() {
+                    self.set_timer_unavailable(false);
                 }
                 let should_engage = {
                     let timer = self.timer.borrow();
@@ -285,29 +287,11 @@ impl App {
                 let now = now_ms();
                 self.fall_back_to_local_timer(now);
                 self.timer_input_last_packet.set(None);
-                self.timer_input_no_signal.set(false);
-                self.timer_view.set_no_signal(false);
+                self.set_timer_unavailable(true);
                 *self.timer_input.borrow_mut() = None;
                 self.ensure_ticking();
-                self.toast_timer_input_failed();
             }
         }
-    }
-
-    fn toast_timer_input_failed(&self) {
-        let toast = adw::Toast::builder()
-            .title(t0(MessageKey::ToastTimerInputFailed))
-            .timeout(10)
-            .build();
-        self.toast_overlay.add_toast(toast);
-    }
-
-    fn toast_timer_no_signal(&self) {
-        let toast = adw::Toast::builder()
-            .title(t0(MessageKey::TimerHintExternalNoSignal))
-            .timeout(10)
-            .build();
-        self.toast_overlay.add_toast(toast);
     }
 
     /// A press on the start target. Touch always starts the timer; the mouse

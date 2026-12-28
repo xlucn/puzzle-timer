@@ -50,9 +50,7 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::TimerHintRunning => Message::Text("Press any key or tap to stop"),
         MessageKey::TimerHintExternalIdle => Message::Text("Start on your timer — no inspection"),
         MessageKey::TimerHintExternalRunning => Message::Text("Stop on your timer"),
-        MessageKey::TimerHintExternalNoSignal => {
-            Message::Text("No timer signal — check the timer is on and try another input source")
-        }
+        MessageKey::TimerHintUnavailable => Message::Text("{hint} (timer unavailable)"),
         MessageKey::ScrambleGenerating => Message::Text("Generating scramble…"),
         MessageKey::ScrambleDiagram => Message::Text("Scramble diagram"),
         MessageKey::ScrambleClickToExpand => {
@@ -316,9 +314,6 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::ToastSessionListUnreadable => Message::Text("Session list could not be read"),
         MessageKey::ToastSettingsUnreadable => {
             Message::Text("Settings could not be read — defaults are in use")
-        }
-        MessageKey::ToastTimerInputFailed => {
-            Message::Text("Timer input stopped — check the audio source")
         }
         MessageKey::ToastSaveFailed => {
             Message::Text("Could not save data, check logs for details.")

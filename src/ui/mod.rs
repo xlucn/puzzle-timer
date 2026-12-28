@@ -240,7 +240,7 @@ struct App {
     /// Last packet time for the current capture, in `now_ms()` units.
     timer_input_last_packet: Cell<Option<f64>>,
     /// Whether the timer hint is showing the no-signal warning.
-    timer_input_no_signal: Cell<bool>,
+    timer_input_unavailable: Cell<bool>,
 }
 
 pub fn load_css() {
