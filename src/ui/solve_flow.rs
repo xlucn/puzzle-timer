@@ -16,10 +16,14 @@ impl App {
     }
 
     pub(super) fn delete_solves_by_ids(&self, ids: &[u64]) {
-        let solves = self.active_solves_by_ids(ids);
-        if !solves.is_empty() {
-            self.delete_solves(solves);
+        let session_id = self.state.active_id();
+        let session = self.state.session(&session_id);
+        let removed = session.borrow_mut().remove_many(ids);
+        if removed.is_empty() {
+            return;
         }
+        self.refresh_solves();
+        self.show_deleted_toast(session_id, removed);
     }
 
     pub(super) fn edit_solves_by_ids(&self, ids: &[u64]) {
@@ -52,21 +56,7 @@ impl App {
         self.strip.refresh(session.solves());
     }
 
-    pub(super) fn delete_solves(&self, solves: Vec<Solve>) {
-        let session_id = self.state.active_id();
-        let session = self.state.session(&session_id);
-        let removed: Vec<RemovedSolve> = {
-            let mut session = session.borrow_mut();
-            solves
-                .iter()
-                .filter_map(|solve| session.remove(solve.id))
-                .collect()
-        };
-        if removed.is_empty() {
-            return;
-        }
-        self.refresh_solves();
-
+    fn show_deleted_toast(&self, session_id: String, removed: Vec<RemovedSolve>) {
         let count = removed.len();
         let toast = adw::Toast::builder()
             .title(t(
@@ -97,13 +87,8 @@ impl App {
         }
         let session = self.state.session(session_id);
         removed.reverse();
-        {
-            let mut session = session.borrow_mut();
-            for removed in removed {
-                session.restore(removed);
-            }
-        }
-        if self.state.active_id() == session_id {
+        let restored = session.borrow_mut().restore_many(removed);
+        if !restored.is_empty() && self.state.active_id() == session_id {
             self.refresh_solves();
         }
     }
@@ -126,14 +111,14 @@ impl App {
         if ids.is_empty() {
             return;
         }
-        {
+        let changed = {
             let session = self.state.active_session();
             let mut session = session.borrow_mut();
-            for &id in &ids {
-                session.set_penalty(id, penalty);
-            }
+            session.set_penalty_many(&ids, penalty)
+        };
+        if !changed.is_empty() {
+            self.refresh_penalty_change(&changed);
         }
-        self.refresh_penalty_change(&ids);
     }
 
     /// The selection when exactly one row is on it, else the newest solve: the
@@ -176,15 +161,19 @@ impl App {
                     // The dialog is modal-looking but a session can still be
                     // deleted through an accelerator while it is open; saving
                     // must not resurrect that session's file.
-                    if app
+                    let edit = if app
                         .state
                         .with_library(|library| library.find(&session_id).is_some())
                     {
-                        let mut session = session.borrow_mut();
-                        session.set_penalty(solve.id, penalty);
-                        session.set_comment(solve.id, comment);
-                    }
-                    if app.state.active_id() == session_id {
+                        session
+                            .borrow_mut()
+                            .set_penalty_and_comment(solve.id, penalty, comment)
+                    } else {
+                        None
+                    };
+                    if edit.is_some_and(|edit| edit.penalty_changed)
+                        && app.state.active_id() == session_id
+                    {
                         app.refresh_penalty_change(&[solve.id]);
                     }
                 });

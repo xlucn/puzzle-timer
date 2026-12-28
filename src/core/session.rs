@@ -101,6 +101,15 @@ pub struct RemovedSolve {
     pub position: usize,
 }
 
+/// The result of editing a solve's penalty and comment together, with the
+/// flags the UI needs to decide what to refresh.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SolveEdit {
+    pub solve: Solve,
+    pub penalty_changed: bool,
+    pub comment_changed: bool,
+}
+
 /// Every mutation the session announces.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionChange {
@@ -125,6 +134,13 @@ pub enum SessionChange {
         solve: Solve,
         position: usize,
     },
+    /// Penalty and comment were changed in one edit action.
+    Edited {
+        solve: Solve,
+        position: usize,
+        penalty_changed: bool,
+        comment_changed: bool,
+    },
 }
 
 impl SessionChange {
@@ -134,7 +150,8 @@ impl SessionChange {
             SessionChange::Added { solve, .. }
             | SessionChange::Restored { solve, .. }
             | SessionChange::Penalty { solve, .. }
-            | SessionChange::Comment { solve, .. } => solve,
+            | SessionChange::Comment { solve, .. }
+            | SessionChange::Edited { solve, .. } => solve,
             SessionChange::Removed { removed } => &removed.solve,
         }
     }
@@ -145,14 +162,15 @@ impl SessionChange {
             SessionChange::Added { position, .. }
             | SessionChange::Restored { position, .. }
             | SessionChange::Penalty { position, .. }
-            | SessionChange::Comment { position, .. } => *position,
+            | SessionChange::Comment { position, .. }
+            | SessionChange::Edited { position, .. } => *position,
             SessionChange::Removed { removed } => removed.position,
         }
     }
 }
 
 pub type ListenerId = u64;
-type Listener = Box<dyn FnMut(&SessionChange, &[Solve])>;
+type Listener = Box<dyn FnMut(&[SessionChange], &[Solve])>;
 
 pub struct Session {
     items: Vec<Solve>,
@@ -299,22 +317,96 @@ impl Session {
         }
 
         let position = removed.position.min(self.items.len());
-        // An id from before a restart can exceed this run's counter. At the
-        // `u64::MAX` boundary leave the counter alone and make `allocate_id`
-        // scan so the restored id cannot be handed out again.
-        if removed.solve.id == u64::MAX {
-            self.scan_ids = true;
-        } else if let Some(next) = removed.solve.id.checked_add(1) {
-            if removed.solve.id >= self.next_id && next > self.next_id {
-                self.next_id = next;
-            }
-        }
+        self.note_restored_id(removed.solve.id);
         let change = SessionChange::Restored {
             solve: removed.solve,
             position,
         };
         self.items.insert(position, change.solve().clone());
         Some(solve_from_change(self.emit(change)))
+    }
+
+    /// Remove every solve whose id is in `ids`, reporting the removals in
+    /// chronological order with the same positions `remove` would record.
+    /// All removals are announced in one notification so the persistence
+    /// listener sees a single snapshot.
+    pub fn remove_many(&mut self, ids: &[u64]) -> Vec<RemovedSolve> {
+        let wanted: HashSet<u64> = ids.iter().copied().collect();
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let items = std::mem::take(&mut self.items);
+        let mut kept = Vec::with_capacity(items.len());
+        let mut removed = Vec::new();
+        for (original_index, solve) in items.into_iter().enumerate() {
+            if wanted.contains(&solve.id) {
+                let position = original_index - removed.len();
+                removed.push(RemovedSolve { solve, position });
+            } else {
+                kept.push(solve);
+            }
+        }
+        self.items = kept;
+        if removed.is_empty() {
+            return removed;
+        }
+        let changes: Vec<SessionChange> = removed
+            .into_iter()
+            .map(|removed| SessionChange::Removed { removed })
+            .collect();
+        let changes = self.emit_changes(changes);
+        changes
+            .into_iter()
+            .filter_map(|change| match change {
+                SessionChange::Removed { removed } => Some(removed),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Put several removed solves back in the given order, with the same
+    /// clamping and idempotence as calling `restore` one by one, but with one
+    /// notification for the whole batch.
+    pub fn restore_many(&mut self, removed: impl IntoIterator<Item = RemovedSolve>) -> Vec<Solve> {
+        let mut present: HashSet<u64> = self.items.iter().map(|solve| solve.id).collect();
+        let mut changes = Vec::new();
+        for removed in removed {
+            if !present.insert(removed.solve.id) {
+                continue;
+            }
+            let position = removed.position.min(self.items.len());
+            self.note_restored_id(removed.solve.id);
+            let change = SessionChange::Restored {
+                solve: removed.solve,
+                position,
+            };
+            self.items.insert(position, change.solve().clone());
+            changes.push(change);
+        }
+        if changes.is_empty() {
+            return Vec::new();
+        }
+        let changes = self.emit_changes(changes);
+        changes
+            .into_iter()
+            .filter_map(|change| match change {
+                SessionChange::Restored { solve, .. } => Some(solve),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn note_restored_id(&mut self, id: u64) {
+        // An id from before a restart can exceed this run's counter. At the
+        // `u64::MAX` boundary leave the counter alone and make `allocate_id`
+        // scan so the restored id cannot be handed out again.
+        if id == u64::MAX {
+            self.scan_ids = true;
+        } else if let Some(next) = id.checked_add(1) {
+            if id >= self.next_id && next > self.next_id {
+                self.next_id = next;
+            }
+        }
     }
 
     /// Set (or, with `None`, clear) a solve's penalty. Returns the solve, or
@@ -357,10 +449,85 @@ impl Session {
         Some(solve_from_change(self.emit(change)))
     }
 
+    /// Set the same penalty on every listed solve in one notification. Returns
+    /// the ids that actually changed (the others were already at `penalty`).
+    pub fn set_penalty_many(&mut self, ids: &[u64], penalty: Option<Penalty>) -> Vec<u64> {
+        let wanted: HashSet<u64> = ids.iter().copied().collect();
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let mut changed = Vec::new();
+        let mut changes = Vec::new();
+        for (position, solve) in self.items.iter_mut().enumerate() {
+            if wanted.contains(&solve.id) && solve.penalty != penalty {
+                solve.penalty = penalty;
+                changed.push(solve.id);
+                changes.push(SessionChange::Penalty {
+                    solve: solve.clone(),
+                    position,
+                });
+            }
+        }
+        if !changes.is_empty() {
+            self.emit_changes(changes);
+        }
+        changed
+    }
+
+    /// Set both the penalty and the comment of one solve in a single
+    /// notification, returning which of the two actually changed.
+    pub fn set_penalty_and_comment(
+        &mut self,
+        id: u64,
+        penalty: Option<Penalty>,
+        comment: Option<String>,
+    ) -> Option<SolveEdit> {
+        let position = self.index_of(id)?;
+        let next_comment = comment.filter(|text| !text.is_empty());
+        let (penalty_changed, comment_changed) = {
+            let solve = &mut self.items[position];
+            let penalty_changed = solve.penalty != penalty;
+            let comment_changed = solve.comment != next_comment;
+            if penalty_changed {
+                solve.penalty = penalty;
+            }
+            if comment_changed {
+                solve.comment = next_comment;
+            }
+            (penalty_changed, comment_changed)
+        };
+        if !penalty_changed && !comment_changed {
+            return Some(SolveEdit {
+                solve: self.items[position].clone(),
+                penalty_changed,
+                comment_changed,
+            });
+        }
+        let change = SessionChange::Edited {
+            solve: self.items[position].clone(),
+            position,
+            penalty_changed,
+            comment_changed,
+        };
+        match self.emit(change) {
+            SessionChange::Edited {
+                solve,
+                penalty_changed,
+                comment_changed,
+                ..
+            } => Some(SolveEdit {
+                solve,
+                penalty_changed,
+                comment_changed,
+            }),
+            _ => None,
+        }
+    }
+
     /// Subscribe to every change. Returns an id for `unsubscribe`.
     pub fn subscribe(
         &mut self,
-        listener: impl FnMut(&SessionChange, &[Solve]) + 'static,
+        listener: impl FnMut(&[SessionChange], &[Solve]) + 'static,
     ) -> ListenerId {
         let id = self.next_listener_id;
         self.next_listener_id += 1;
@@ -373,6 +540,18 @@ impl Session {
     }
 
     fn emit(&mut self, change: SessionChange) -> SessionChange {
+        self.notify(std::slice::from_ref(&change));
+        change
+    }
+
+    fn emit_changes(&mut self, changes: Vec<SessionChange>) -> Vec<SessionChange> {
+        if !changes.is_empty() {
+            self.notify(&changes);
+        }
+        changes
+    }
+
+    fn notify(&mut self, changes: &[SessionChange]) {
         // Take the listeners out for the duration, like the TS copy of the
         // set: a listener added by a listener does not see this event, and a
         // removed one still does.
@@ -382,10 +561,9 @@ impl Session {
         // that) without a second borrow of the session itself.
         let mut listeners = std::mem::take(&mut self.listeners);
         for (_, listener) in &mut listeners {
-            listener(&change, &self.items);
+            listener(changes, &self.items);
         }
         self.listeners = listeners;
-        change
     }
 }
 
@@ -396,7 +574,8 @@ fn solve_from_change(change: SessionChange) -> Solve {
         SessionChange::Added { solve, .. }
         | SessionChange::Restored { solve, .. }
         | SessionChange::Penalty { solve, .. }
-        | SessionChange::Comment { solve, .. } => solve,
+        | SessionChange::Comment { solve, .. }
+        | SessionChange::Edited { solve, .. } => solve,
         SessionChange::Removed { removed } => removed.solve,
     }
 }
@@ -448,7 +627,9 @@ mod tests {
         let mut session = Session::new(Vec::new());
         let seen: Rc<RefCell<Vec<SessionChange>>> = Rc::default();
         let sink = seen.clone();
-        session.subscribe(move |change, _solves| sink.borrow_mut().push(change.clone()));
+        session.subscribe(move |changes, _solves| {
+            sink.borrow_mut().extend(changes.iter().cloned());
+        });
 
         session.add(fresh(1_000.0));
         session.add(fresh(2_000.0));
@@ -488,7 +669,9 @@ mod tests {
         let mut session = Session::new(vec![stored(1), stored(2), stored(3)]);
         let seen: Rc<RefCell<Vec<SessionChange>>> = Rc::default();
         let sink = seen.clone();
-        session.subscribe(move |change, _solves| sink.borrow_mut().push(change.clone()));
+        session.subscribe(move |changes, _solves| {
+            sink.borrow_mut().extend(changes.iter().cloned());
+        });
 
         let removed = session.remove(2).expect("solve 2 exists");
 
@@ -529,7 +712,9 @@ mod tests {
         let removed = session.remove(2).expect("solve 2 exists");
         let seen: Rc<RefCell<Vec<SessionChange>>> = Rc::default();
         let sink = seen.clone();
-        session.subscribe(move |change, _solves| sink.borrow_mut().push(change.clone()));
+        session.subscribe(move |changes, _solves| {
+            sink.borrow_mut().extend(changes.iter().cloned());
+        });
 
         assert_eq!(session.restore(removed), Some(stored(2)));
         assert_eq!(ids(&session), vec![1, 2, 3]);
@@ -626,7 +811,9 @@ mod tests {
         let mut session = Session::new(vec![stored(1), stored(2)]);
         let seen: Rc<RefCell<Vec<SessionChange>>> = Rc::default();
         let sink = seen.clone();
-        session.subscribe(move |change, _solves| sink.borrow_mut().push(change.clone()));
+        session.subscribe(move |changes, _solves| {
+            sink.borrow_mut().extend(changes.iter().cloned());
+        });
 
         let solve = session
             .set_penalty(2, Some(Penalty::Plus2))
@@ -706,7 +893,9 @@ mod tests {
         let mut session = Session::new(vec![stored(1)]);
         let seen: Rc<RefCell<Vec<SessionChange>>> = Rc::default();
         let sink = seen.clone();
-        session.subscribe(move |change, _solves| sink.borrow_mut().push(change.clone()));
+        session.subscribe(move |changes, _solves| {
+            sink.borrow_mut().extend(changes.iter().cloned());
+        });
 
         let solve = session
             .set_comment(1, Some("lockup on the last alg".into()))
@@ -760,6 +949,92 @@ mod tests {
     fn refuses_to_comment_on_a_solve_it_does_not_have() {
         let mut session = Session::new(vec![stored(1)]);
         assert!(session.set_comment(99, Some("note".into())).is_none());
+    }
+
+    #[test]
+    fn remove_many_matches_repeated_removals_and_restores_in_one_batch() {
+        let mut session = Session::new(vec![stored(1), stored(2), stored(3), stored(4)]);
+        let notifications: Rc<RefCell<usize>> = Rc::default();
+        let sink = Rc::clone(&notifications);
+        session.subscribe(move |_, _| *sink.borrow_mut() += 1);
+
+        let removed = session.remove_many(&[2, 4]);
+        assert_eq!(
+            removed,
+            vec![
+                RemovedSolve {
+                    solve: stored(2),
+                    position: 1,
+                },
+                RemovedSolve {
+                    solve: stored(4),
+                    position: 2,
+                },
+            ]
+        );
+        assert_eq!(ids(&session), vec![1, 3]);
+        assert_eq!(*notifications.borrow(), 1);
+
+        let mut restore = removed;
+        restore.reverse();
+        assert_eq!(session.restore_many(restore), vec![stored(4), stored(2)]);
+        assert_eq!(ids(&session), vec![1, 2, 3, 4]);
+        assert_eq!(*notifications.borrow(), 2);
+    }
+
+    #[test]
+    fn set_penalty_many_updates_once_and_skips_unchanged_solves() {
+        let mut session = Session::new(vec![stored(1), stored(2), stored(3)]);
+        session.set_penalty(2, Some(Penalty::Plus2));
+        let notifications: Rc<RefCell<usize>> = Rc::default();
+        let sink = Rc::clone(&notifications);
+        session.subscribe(move |_, _| *sink.borrow_mut() += 1);
+
+        let changed = session.set_penalty_many(&[1, 2, 3, 99], Some(Penalty::Plus2));
+        assert_eq!(changed, vec![1, 3]);
+        assert_eq!(*notifications.borrow(), 1);
+        assert_eq!(
+            session.find(1).and_then(|solve| solve.penalty),
+            Some(Penalty::Plus2)
+        );
+
+        assert!(
+            session
+                .set_penalty_many(&[1, 2, 3], Some(Penalty::Plus2))
+                .is_empty()
+        );
+        assert_eq!(*notifications.borrow(), 1);
+    }
+
+    #[test]
+    fn edits_penalty_and_comment_together_with_one_notification() {
+        let mut session = Session::new(vec![stored(1)]);
+        let seen: Rc<RefCell<Vec<SessionChange>>> = Rc::default();
+        let sink = Rc::clone(&seen);
+        session.subscribe(move |changes, _solves| {
+            sink.borrow_mut().extend(changes.iter().cloned());
+        });
+
+        let edit = session
+            .set_penalty_and_comment(1, Some(Penalty::Dnf), Some("note".into()))
+            .expect("solve 1");
+        assert!(edit.penalty_changed && edit.comment_changed);
+        assert_eq!(edit.solve.penalty, Some(Penalty::Dnf));
+        assert_eq!(edit.solve.comment.as_deref(), Some("note"));
+        assert_eq!(seen.borrow().len(), 1);
+        assert!(matches!(seen.borrow()[0], SessionChange::Edited { .. }));
+
+        let unchanged = session
+            .set_penalty_and_comment(1, Some(Penalty::Dnf), Some("note".into()))
+            .expect("solve 1");
+        assert!(!unchanged.penalty_changed && !unchanged.comment_changed);
+        assert_eq!(seen.borrow().len(), 1);
+
+        let comment_only = session
+            .set_penalty_and_comment(1, Some(Penalty::Dnf), None)
+            .expect("solve 1");
+        assert!(!comment_only.penalty_changed && comment_only.comment_changed);
+        assert_eq!(seen.borrow().len(), 2);
     }
 
     #[test]
