@@ -13,9 +13,9 @@
 //! long, so consecutive-day tests step with [`shift_days`], never with a
 //! constant.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-use super::calendar::{day_key, day_start, shift_days, weekday};
+use super::calendar::{civil_time, day_key, day_start, day_start_for_civil, shift_days, weekday};
 use super::session::Solve;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +95,7 @@ pub fn activity(solves: &[Solve], now: f64) -> Activity {
     // Keyed by local midnight; the key is whole milliseconds, so an `i64` is
     // exact and keeps the map ordered oldest-first.
     let mut buckets: BTreeMap<i64, DayBucket> = BTreeMap::new();
+    let mut day_starts: HashMap<(i32, u32, u32), f64> = HashMap::new();
     let mut undated = 0;
 
     for solve in solves {
@@ -102,10 +103,17 @@ pub fn activity(solves: &[Solve], now: f64) -> Activity {
             undated += 1;
             continue;
         }
-        let start_ms = day_start(solve.created_at_ms);
-        let bucket = buckets
-            .entry(start_ms as i64)
-            .or_insert_with(|| empty_day(start_ms));
+        let civil = civil_time(solve.created_at_ms);
+        let key = (civil.year, civil.month, civil.day);
+        let start_ms = *day_starts
+            .entry(key)
+            .or_insert_with(|| day_start_for_civil(civil));
+        let bucket = buckets.entry(start_ms as i64).or_insert_with(|| DayBucket {
+            key: format!("{:04}-{:02}-{:02}", civil.year, civil.month, civil.day),
+            start_ms,
+            count: 0,
+            total_ms: 0.0,
+        });
         bucket.count += 1;
         if solve.time_ms.is_finite() {
             bucket.total_ms += solve.time_ms;

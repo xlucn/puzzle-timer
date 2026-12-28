@@ -102,10 +102,14 @@ fn midnight(year: i32, month: u32, day: i32) -> f64 {
     }
 }
 
+/// Local midnight of the civil day already split out of an instant.
+pub(crate) fn day_start_for_civil(civil: CivilTime) -> f64 {
+    midnight(civil.year, civil.month, civil.day as i32)
+}
+
 /// Local midnight of the day `epoch_ms` falls in, in epoch milliseconds.
 pub fn day_start(epoch_ms: f64) -> f64 {
-    let civil = civil_time(epoch_ms);
-    midnight(civil.year, civil.month, civil.day as i32)
+    day_start_for_civil(civil_time(epoch_ms))
 }
 
 /// `YYYY-MM-DD` for the local day of `epoch_ms`; also the sort key.
