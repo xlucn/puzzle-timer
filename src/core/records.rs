@@ -47,9 +47,27 @@ pub fn pb_history(solves: &[Solve], kind: StatKind) -> Vec<PbRecord> {
 /// Statistics dialog uses this to avoid rebuilding the same windows once per
 /// statistic kind.
 pub fn pb_history_from_values(solves: &[Solve], values: &[f64]) -> Vec<PbRecord> {
+    pb_history_from_parts_with(
+        values,
+        solves.iter().map(|solve| solve.id),
+        solves.iter().map(|solve| solve.created_at_ms),
+    )
+}
+
+/// [`pb_history_from_values`] from the solve metadata alone, for a caller that
+/// keeps only ids and dates instead of the full solves.
+pub fn pb_history_from_parts(values: &[f64], ids: &[u64], dates: &[f64]) -> Vec<PbRecord> {
+    pb_history_from_parts_with(values, ids.iter().copied(), dates.iter().copied())
+}
+
+fn pb_history_from_parts_with(
+    values: &[f64],
+    ids: impl Iterator<Item = u64>,
+    dates: impl Iterator<Item = f64>,
+) -> Vec<PbRecord> {
     let mut records: Vec<PbRecord> = Vec::new();
 
-    for (index, &value) in values.iter().enumerate().take(solves.len()) {
+    for (index, ((&value, solve_id), set_at_ms)) in values.iter().zip(ids).zip(dates).enumerate() {
         // NaN is an incomplete window; ∞ is a DNF — neither can set a record.
         if value.is_nan() || !value.is_finite() {
             continue;
@@ -59,19 +77,43 @@ pub fn pb_history_from_values(solves: &[Solve], values: &[f64]) -> Vec<PbRecord>
             if value >= previous.value {
                 continue;
             }
-            previous.held_until_ms = Some(solves[index].created_at_ms);
+            previous.held_until_ms = Some(set_at_ms);
         }
 
         records.push(PbRecord {
             value,
-            set_at_ms: solves[index].created_at_ms,
+            set_at_ms,
             held_until_ms: None,
-            solve_id: solves[index].id,
+            solve_id,
             index,
         });
     }
 
     records
+}
+
+/// The current PB and how many strict improvements exist, without retaining
+/// the full history. The Statistics dialog uses this for its collapsed rows
+/// and computes [`pb_history_from_parts`] only if the row is expanded.
+pub fn pb_latest_from_values(solves: &[Solve], values: &[f64]) -> (Option<PbRecord>, usize) {
+    let mut current: Option<PbRecord> = None;
+    let mut improvements = 0;
+    for (index, (&value, solve)) in values.iter().zip(solves).enumerate() {
+        if value.is_nan() || !value.is_finite() {
+            continue;
+        }
+        if current.as_ref().is_none_or(|record| value < record.value) {
+            current = Some(PbRecord {
+                value,
+                set_at_ms: solve.created_at_ms,
+                held_until_ms: None,
+                solve_id: solve.id,
+                index,
+            });
+            improvements += 1;
+        }
+    }
+    (current, improvements)
 }
 
 /// Number of solves that elapsed before the record was broken, or between the
@@ -219,6 +261,42 @@ mod tests {
         assert_eq!(history[0].value, 12_000.0);
         assert!((history[1].value - 35_000.0 / 3.0).abs() < 1e-5);
         assert!((history[2].value - 34_000.0 / 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn latest_and_parts_match_the_full_history() {
+        let solves: Vec<Solve> = (1..=30)
+            .map(|id| {
+                let time = if id % 7 == 0 {
+                    9_500.0
+                } else {
+                    12_000.0 - (id as f64 * 37.0) % 2_000.0
+                };
+                solve(id, time, id as f64 * 1_000.0)
+            })
+            .collect();
+        let ids: Vec<u64> = solves.iter().map(|solve| solve.id).collect();
+        let dates: Vec<f64> = solves.iter().map(|solve| solve.created_at_ms).collect();
+        for kind in [
+            StatKind::Single,
+            StatKind::Mo3,
+            StatKind::Ao5,
+            StatKind::Ao12,
+            StatKind::Ao50,
+        ] {
+            let values = window_at_each(&effective_times(&solves), kind);
+            let history = pb_history_from_values(&solves, &values);
+            assert_eq!(
+                pb_latest_from_values(&solves, &values),
+                (history.last().cloned(), history.len()),
+                "{kind:?}"
+            );
+            assert_eq!(
+                pb_history_from_parts(&values, &ids, &dates),
+                history,
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]

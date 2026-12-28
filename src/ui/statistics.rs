@@ -19,7 +19,9 @@ use libadwaita::prelude::*;
 use crate::core::activity::{Activity, activity, heatmap};
 use crate::core::charts::{histogram, trend_from_values};
 use crate::core::i18n::{MessageKey, Param, t, t0};
-use crate::core::records::{PbRecord, held_days, held_solves, pb_history_from_values};
+use crate::core::records::{
+    PbRecord, held_days, held_solves, pb_history_from_parts, pb_latest_from_values,
+};
 use crate::core::session::{Session, Solve};
 use crate::core::stats::{
     PbTarget, STAT_KINDS, SessionStats, StatKind, session_stats, window_spec,
@@ -393,8 +395,10 @@ fn overview_group(stats: &SessionStats, days: &Activity, total: usize) -> adw::P
     group
 }
 
-fn records_group(solves: &[Solve], stats: &SessionStats) -> adw::PreferencesGroup {
+fn records_group(solves: &[Solve], stats: &Rc<SessionStats>) -> adw::PreferencesGroup {
     let total = solves.len();
+    let ids: Rc<Vec<u64>> = Rc::new(solves.iter().map(|solve| solve.id).collect());
+    let dates: Rc<Vec<f64>> = Rc::new(solves.iter().map(|solve| solve.created_at_ms).collect());
     let group = adw::PreferencesGroup::builder()
         .title(t0(MessageKey::StatsRecordsGroup))
         .description(t0(MessageKey::StatsRecordsDescription))
@@ -404,22 +408,23 @@ fn records_group(solves: &[Solve], stats: &SessionStats) -> adw::PreferencesGrou
         if !applicable(kind, total) {
             continue;
         }
-        let history = pb_history_from_values(solves, stats.window_for(kind));
-        let current = history.last();
+        let (current, improvements) = pb_latest_from_values(solves, stats.window_for(kind));
 
         let action = adw::ExpanderRow::builder()
-            .enable_expansion(history.len() > 1)
+            .enable_expansion(improvements > 1)
             .build();
         action.set_use_markup(false);
         action.set_title(&kind_label(kind));
-        action.set_subtitle(&current.map_or_else(
+        action.set_subtitle(&current.as_ref().map_or_else(
             || t0(MessageKey::StatsRecordsNone),
             |record| record_status(record, None, total),
         ));
         action.add_suffix(
             &gtk::Label::builder()
                 .label(
-                    current.map_or_else(|| DASH.to_string(), |record| format_average(record.value)),
+                    current
+                        .as_ref()
+                        .map_or_else(|| DASH.to_string(), |record| format_average(record.value)),
                 )
                 .css_classes(if current.is_none() {
                     vec!["dim-label"]
@@ -429,16 +434,19 @@ fn records_group(solves: &[Solve], stats: &SessionStats) -> adw::PreferencesGrou
                 .build(),
         );
 
-        if history.len() > 1 {
+        if improvements > 1 {
             // Built on the first expand, then left alone: a history can be
             // thousands of rows long.
-            let populated = std::rc::Rc::new(std::cell::Cell::new(false));
-            let history = history.clone();
+            let populated = Rc::new(Cell::new(false));
+            let stats = Rc::clone(stats);
+            let ids = Rc::clone(&ids);
+            let dates = Rc::clone(&dates);
             action.connect_expanded_notify(move |row| {
                 if populated.get() || !row.is_expanded() {
                     return;
                 }
                 populated.set(true);
+                let history = pb_history_from_parts(stats.window_for(kind), &ids, &dates);
                 let first = history_start(history.len());
                 // Newest first: the current PB leads the list.
                 for index in (first..history.len()).rev() {
