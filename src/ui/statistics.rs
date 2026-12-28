@@ -572,10 +572,10 @@ fn heatmap_section(days: &Activity, now: f64) -> Option<adw::PreferencesGroup> {
         }
     }
 
-    for day in [0usize, 2, 4] {
+    for (day, cell) in map.weeks[0].iter().enumerate() {
         grid.attach(
             &gtk::Label::builder()
-                .label(format_weekday(map.weeks[0][day].start_ms as f64))
+                .label(format_weekday(cell.start_ms as f64))
                 .xalign(1.0)
                 .margin_end(3)
                 .css_classes(["caption", "dim-label"])
@@ -709,7 +709,11 @@ fn fit_cells(
     if page_width <= 0 {
         return;
     }
-    let label_width = grid.child_at(0, 1).map(|child| child.width()).unwrap_or(30);
+    let label_width = (1..=7)
+        .filter_map(|row| grid.child_at(0, row))
+        .map(|child| child.width())
+        .max()
+        .unwrap_or(30);
     let gaps = (HEATMAP_WEEKS * 3) as i32;
     // The subtraction is everything fixed between the page and the grid: the
     // card's border/padding (4 px), the body's 12 px margins on each side and
