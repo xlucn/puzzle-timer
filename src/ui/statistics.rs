@@ -18,7 +18,9 @@ use crate::core::charts::{histogram, trend_from_values};
 use crate::core::i18n::{MessageKey, Param, t, t0};
 use crate::core::records::{PbRecord, held_days, held_solves, pb_history_from_values};
 use crate::core::session::{Session, Solve};
-use crate::core::stats::{PbTarget, STAT_KINDS, SessionStats, StatKind, session_stats};
+use crate::core::stats::{
+    PbTarget, STAT_KINDS, SessionStats, StatKind, session_stats, window_spec,
+};
 use crate::core::time::{format_average, format_solve, format_time};
 use crate::platform::date::{format_date, format_month, format_weekday};
 
@@ -52,6 +54,13 @@ fn kind_label(kind: StatKind) -> String {
         StatKind::Ao100 => MessageKey::StatsAo100,
         StatKind::Ao1000 => MessageKey::StatsAo1000,
     })
+}
+
+fn applicable(kind: StatKind, total: usize) -> bool {
+    match kind {
+        StatKind::Ao50 | StatKind::Ao100 | StatKind::Ao1000 => total >= window_spec(kind).size,
+        _ => true,
+    }
 }
 
 fn target_text(target: PbTarget) -> String {
@@ -149,6 +158,9 @@ fn averages_group(stats: &SessionStats, solves: &[Solve]) -> adw::PreferencesGro
     // subtype is needed.
     let mut rows: Vec<(String, [String; 3])> = Vec::with_capacity(STAT_KINDS.len() + 1);
     for kind in STAT_KINDS {
+        if !applicable(kind, total) {
+            continue;
+        }
         let current = if kind == StatKind::Single {
             last.map_or_else(
                 || DASH.to_string(),
@@ -386,6 +398,9 @@ fn records_group(solves: &[Solve], stats: &SessionStats) -> adw::PreferencesGrou
         .build();
 
     for kind in STAT_KINDS {
+        if !applicable(kind, total) {
+            continue;
+        }
         let history = pb_history_from_values(solves, stats.window_for(kind));
         let current = history.last();
 
