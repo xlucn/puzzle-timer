@@ -139,11 +139,14 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         prefs.hold_threshold_ms / 1000.0,
     );
     let hold_reset = gtk::Button::builder()
-        .label(t0(MessageKey::PrefsHoldReset))
+        .icon_name("edit-undo-symbolic")
         .tooltip_text(t0(MessageKey::PrefsHoldResetTooltip))
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
+    hold_reset.update_property(&[gtk::accessible::Property::Label(&t0(
+        MessageKey::PrefsHoldReset,
+    ))]);
     hold_reset.set_sensitive(((prefs.hold_threshold_ms - DEFAULT_HOLD_THRESHOLD_MS).abs()) >= 0.5);
     hold.add_suffix(&hold_reset);
     {
