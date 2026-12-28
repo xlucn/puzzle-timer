@@ -598,7 +598,8 @@ pub struct SessionStats {
     /// Per-solve window value for every kind, the same arrays that were
     /// scanned for `current` and `best`. Retaining them lets the Statistics
     /// dialog build the PB histories and trend chart without recomputing the
-    /// windows.
+    /// windows. `Single` is left empty here; [`SessionStats::window_for`]
+    /// serves it from `times` so the values are stored only once.
     pub windows: [Vec<f64>; STAT_COUNT],
     pub mean: SessionMean,
     pub best_single_ms: Option<f64>,
@@ -621,7 +622,11 @@ impl SessionStats {
     }
 
     pub fn window_for(&self, kind: StatKind) -> &[f64] {
-        &self.windows[kind.index()]
+        if kind == StatKind::Single {
+            &self.times
+        } else {
+            &self.windows[kind.index()]
+        }
     }
 }
 
@@ -633,6 +638,13 @@ pub fn session_stats(solves: &[Solve]) -> SessionStats {
     let mut windows: [Vec<f64>; STAT_COUNT] = std::array::from_fn(|_| Vec::new());
     for kind in STAT_KINDS {
         let index = kind.index();
+        if kind == StatKind::Single {
+            // A single's window values are the times themselves.
+            current[index] = times.last().copied().unwrap_or(f64::NAN);
+            best[index] = best_from_values(&times);
+            target[index] = pb_target_from_best(&times, kind, best[index]);
+            continue;
+        }
         let values = window_at_each(&times, kind);
         current[index] = values.last().copied().unwrap_or(f64::NAN);
         best[index] = best_from_values(&values);
