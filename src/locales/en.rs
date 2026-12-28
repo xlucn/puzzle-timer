@@ -111,6 +111,8 @@ pub fn message(key: MessageKey) -> Message {
         MessageKey::PrefsHoldSubtitle => {
             Message::Text("How long Space must be held to start the timer")
         }
+        MessageKey::PrefsHoldReset => Message::Text("Reset"),
+        MessageKey::PrefsHoldResetTooltip => Message::Text("Reset hold time to default"),
         MessageKey::PrefsMouse => Message::Text("Mouse control"),
         MessageKey::PrefsMouseSubtitle => Message::Text("Control the timer with the mouse"),
         MessageKey::PrefsStackmatGroup => Message::Text("External timer"),

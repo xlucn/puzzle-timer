@@ -70,6 +70,8 @@ pub struct Preferences {
 /// Bumped only when the preferences file's shape changes incompatibly.
 pub const PREFERENCES_FILE_VERSION: u32 = 1;
 
+/// The default hold threshold, in milliseconds (0.55 s).
+pub const DEFAULT_HOLD_THRESHOLD_MS: f64 = 550.0;
 /// The range the hold threshold is clamped to, in milliseconds.
 pub const MIN_HOLD_THRESHOLD_MS: f64 = 0.0;
 pub const MAX_HOLD_THRESHOLD_MS: f64 = 2_000.0;
@@ -98,7 +100,7 @@ fn bounded_text(text: &str, max_chars: usize) -> String {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            hold_threshold_ms: 300.0,
+            hold_threshold_ms: DEFAULT_HOLD_THRESHOLD_MS,
             inspection: true,
             inspection_sound: false,
             scramble_image: true,
@@ -395,7 +397,7 @@ mod tests {
     #[test]
     fn serializes_a_whole_millisecond_threshold_as_an_integer() {
         let text = serde_json::to_string(&Preferences::default()).expect("JSON");
-        assert!(text.contains("\"holdThresholdMs\":300"), "got {text}");
+        assert!(text.contains("\"holdThresholdMs\":550"), "got {text}");
         assert!(text.contains("\"language\":\"system\""));
         assert!(text.contains("\"colorScheme\":\"system\""));
 

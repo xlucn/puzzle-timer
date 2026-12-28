@@ -15,8 +15,9 @@ use libadwaita::prelude::*;
 
 use crate::core::i18n::{LANGUAGES, Language, MessageKey, t0};
 use crate::core::preferences::{
-    ColorScheme, HOLD_THRESHOLD_STEP_MS, MAX_HOLD_THRESHOLD_MS, MAX_PRE_SCRAMBLE_LENGTH,
-    MAX_SIZE_SCALE, MIN_DIAGRAM_SCALE, MIN_HOLD_THRESHOLD_MS, MIN_SIZE_SCALE, SIZE_SCALE_STEP,
+    ColorScheme, DEFAULT_HOLD_THRESHOLD_MS, HOLD_THRESHOLD_STEP_MS, MAX_HOLD_THRESHOLD_MS,
+    MAX_PRE_SCRAMBLE_LENGTH, MAX_SIZE_SCALE, MIN_DIAGRAM_SCALE, MIN_HOLD_THRESHOLD_MS,
+    MIN_SIZE_SCALE, SIZE_SCALE_STEP,
 };
 use crate::platform::stackmat::input_sources;
 
@@ -126,10 +127,8 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         });
     }
 
-    // Stored in milliseconds — the timer's unit — but shown in seconds:
-    // "0.30 s" is how csTimer's own "time of keeping space down" reads, and
-    // what a cuber expects. The adjustment carries the conversion so the step
-    // stays 0.05 s.
+    // Stored in milliseconds — the timer's unit — but shown in seconds. The
+    // adjustment carries the conversion so the step stays 0.05 s.
     let hold = spin(
         MessageKey::PrefsHold,
         Some(MessageKey::PrefsHoldSubtitle),
@@ -139,9 +138,23 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
         2,
         prefs.hold_threshold_ms / 1000.0,
     );
+    let hold_reset = gtk::Button::builder()
+        .label(t0(MessageKey::PrefsHoldReset))
+        .tooltip_text(t0(MessageKey::PrefsHoldResetTooltip))
+        .valign(gtk::Align::Center)
+        .css_classes(["flat"])
+        .build();
+    hold_reset.set_sensitive(((prefs.hold_threshold_ms - DEFAULT_HOLD_THRESHOLD_MS).abs()) >= 0.5);
+    hold.add_suffix(&hold_reset);
     {
         let app = app.slot.clone();
+        let reset = hold_reset.downgrade();
         hold.connect_value_notify(move |row| {
+            if let Some(reset) = reset.upgrade() {
+                reset.set_sensitive(
+                    ((row.value() * 1000.0).round() - DEFAULT_HOLD_THRESHOLD_MS).abs() >= 0.5,
+                );
+            }
             if let Some(app) = app.borrow().clone() {
                 {
                     let mut prefs = app.preferences.borrow_mut();
@@ -152,6 +165,14 @@ pub fn open(parent: &impl IsA<gtk::Widget>, app: &App) {
                 app.timer
                     .borrow_mut()
                     .set_hold_threshold(prefs.hold_threshold_ms);
+            }
+        });
+    }
+    {
+        let hold = hold.downgrade();
+        hold_reset.connect_clicked(move |_| {
+            if let Some(hold) = hold.upgrade() {
+                hold.set_value(DEFAULT_HOLD_THRESHOLD_MS / 1000.0);
             }
         });
     }

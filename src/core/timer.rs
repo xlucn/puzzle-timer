@@ -18,7 +18,7 @@
 
 use std::collections::HashSet;
 
-use super::preferences::{MAX_HOLD_THRESHOLD_MS, MIN_HOLD_THRESHOLD_MS};
+use super::preferences::{DEFAULT_HOLD_THRESHOLD_MS, MAX_HOLD_THRESHOLD_MS, MIN_HOLD_THRESHOLD_MS};
 use super::stackmat::{StackmatPacket, StackmatStatus};
 use super::time::Penalty;
 
@@ -56,7 +56,7 @@ pub struct TimerConfig {
 impl Default for TimerConfig {
     fn default() -> Self {
         Self {
-            hold_threshold_ms: 300.0,
+            hold_threshold_ms: DEFAULT_HOLD_THRESHOLD_MS,
             start_key: "space".into(),
             inspection: true,
         }
@@ -622,6 +622,7 @@ mod tests {
     use super::*;
 
     const T0: f64 = 1_000.0;
+    const H: f64 = DEFAULT_HOLD_THRESHOLD_MS;
 
     fn no_inspection() -> Timer {
         Timer::with_config(TimerConfig {
@@ -665,27 +666,27 @@ mod tests {
         assert_eq!(timer.state(), TimerState::Holding);
         assert_eq!(timer.snapshot(T0).elapsed_ms, 0.0);
 
-        timer.update(T0 + 150.0);
+        timer.update(T0 + H / 2.0);
         assert_eq!(timer.state(), TimerState::Holding);
-        assert!((timer.snapshot(T0 + 150.0).hold_progress - 0.5).abs() < 1e-9);
+        assert!((timer.snapshot(T0 + H / 2.0).hold_progress - 0.5).abs() < 1e-9);
 
-        timer.update(T0 + 300.0);
+        timer.update(T0 + H);
         assert_eq!(timer.state(), TimerState::Ready);
-        assert_eq!(timer.snapshot(T0 + 300.0).hold_progress, 1.0);
+        assert_eq!(timer.snapshot(T0 + H).hold_progress, 1.0);
 
-        timer.key_up("space", T0 + 320.0);
+        timer.key_up("space", T0 + H + 20.0);
         assert_eq!(timer.state(), TimerState::Running);
 
-        timer.update(T0 + 1_320.0);
-        assert_eq!(timer.snapshot(T0 + 1_320.0).elapsed_ms, 1_000.0);
+        timer.update(T0 + H + 1_020.0);
+        assert_eq!(timer.snapshot(T0 + H + 1_020.0).elapsed_ms, 1_000.0);
 
-        timer.key_down("x", T0 + 2_320.0);
+        timer.key_down("x", T0 + H + 2_020.0);
         assert_eq!(timer.state(), TimerState::Stopped);
         assert_eq!(timer.last_result_ms(), Some(2_000.0));
         let calls = solved.borrow();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0], (2_000.0, None));
-        assert_eq!(timer.snapshot(T0 + 2_320.0).elapsed_ms, 2_000.0);
+        assert_eq!(timer.snapshot(T0 + H + 2_020.0).elapsed_ms, 2_000.0);
     }
 
     #[test]
@@ -707,18 +708,18 @@ mod tests {
     fn releases_just_after_the_threshold_start_without_a_tick() {
         let mut timer = no_inspection();
         timer.key_down("space", T0);
-        timer.key_up("space", T0 + 450.0);
+        timer.key_up("space", T0 + H + 10.0);
         assert_eq!(timer.state(), TimerState::Running);
-        assert_eq!(timer.snapshot(T0 + 450.0).elapsed_ms, 0.0);
+        assert_eq!(timer.snapshot(T0 + H + 10.0).elapsed_ms, 0.0);
     }
 
     #[test]
     fn update_moves_holding_to_ready_at_the_threshold() {
         let mut timer = no_inspection();
         timer.key_down("space", T0);
-        timer.update(T0 + 299.0);
+        timer.update(T0 + H - 1.0);
         assert_eq!(timer.state(), TimerState::Holding);
-        timer.update(T0 + 301.0);
+        timer.update(T0 + H + 1.0);
         assert_eq!(timer.state(), TimerState::Ready);
     }
 
@@ -728,9 +729,9 @@ mod tests {
         timer.key_down("space", T0);
         timer.key_down("space", T0 + 50.0);
         timer.key_down("space", T0 + 100.0);
-        assert!((timer.snapshot(T0 + 100.0).hold_progress - 100.0 / 300.0).abs() < 1e-9);
+        assert!((timer.snapshot(T0 + 100.0).hold_progress - 100.0 / H).abs() < 1e-9);
 
-        timer.update(T0 + 300.0);
+        timer.update(T0 + H);
         assert_eq!(timer.state(), TimerState::Ready);
     }
 
@@ -742,13 +743,13 @@ mod tests {
         timer.on_solved(move |ms, _| seen.borrow_mut().push(ms));
 
         timer.key_down("space", T0);
-        timer.update(T0 + 300.0);
-        timer.key_up("space", T0 + 320.0);
+        timer.update(T0 + H);
+        timer.key_up("space", T0 + H + 20.0);
         assert_eq!(timer.state(), TimerState::Running);
 
-        timer.key_down("x", T0 + 1_320.0);
-        timer.key_down("x", T0 + 1_350.0);
-        timer.key_down("x", T0 + 1_380.0);
+        timer.key_down("x", T0 + H + 1_020.0);
+        timer.key_down("x", T0 + H + 1_050.0);
+        timer.key_down("x", T0 + H + 1_080.0);
         assert_eq!(timer.state(), TimerState::Stopped);
         assert_eq!(solved.borrow().len(), 1);
         assert_eq!(timer.last_result_ms(), Some(1_000.0));
@@ -758,7 +759,7 @@ mod tests {
     fn a_fresh_press_of_the_same_key_arms_again() {
         let mut timer = no_inspection();
         timer.key_down("space", T0);
-        timer.key_up("space", T0 + 350.0);
+        timer.key_up("space", T0 + H + 50.0);
         timer.key_down("space", T0 + 900.0);
         assert_eq!(timer.state(), TimerState::Stopped);
 
@@ -780,10 +781,10 @@ mod tests {
     fn any_fresh_key_stops_a_running_solve() {
         let mut timer = no_inspection();
         timer.key_down("space", T0);
-        timer.update(T0 + 300.0);
-        timer.key_up("space", T0 + 320.0);
+        timer.update(T0 + H);
+        timer.key_up("space", T0 + H + 20.0);
 
-        timer.key_down("Escape", T0 + 520.0);
+        timer.key_down("Escape", T0 + H + 220.0);
         assert_eq!(timer.state(), TimerState::Stopped);
         assert_eq!(timer.last_result_ms(), Some(200.0));
     }
@@ -796,7 +797,7 @@ mod tests {
         assert_eq!(timer.state(), TimerState::Holding);
         timer.key_up("a", T0 + 60.0);
         assert_eq!(timer.state(), TimerState::Holding);
-        timer.update(T0 + 300.0);
+        timer.update(T0 + H);
         assert_eq!(timer.state(), TimerState::Ready);
     }
 
@@ -811,15 +812,15 @@ mod tests {
     fn keeps_the_previous_result_visible_while_arming() {
         let mut timer = no_inspection();
         timer.key_down("space", T0);
-        timer.update(T0 + 300.0);
-        timer.key_up("space", T0 + 320.0);
-        timer.key_down("x", T0 + 2_320.0);
+        timer.update(T0 + H);
+        timer.key_up("space", T0 + H + 20.0);
+        timer.key_down("x", T0 + H + 2_020.0);
         assert_eq!(timer.last_result_ms(), Some(2_000.0));
 
-        timer.key_up("x", T0 + 2_400.0);
-        timer.key_down("space", T0 + 2_500.0);
+        timer.key_up("x", T0 + H + 2_100.0);
+        timer.key_down("space", T0 + H + 2_200.0);
         assert_eq!(timer.state(), TimerState::Holding);
-        assert_eq!(timer.snapshot(T0 + 2_500.0).elapsed_ms, 2_000.0);
+        assert_eq!(timer.snapshot(T0 + H + 2_200.0).elapsed_ms, 2_000.0);
     }
 
     #[test]
@@ -830,16 +831,16 @@ mod tests {
         timer.on_solved(move |ms, penalty| seen.borrow_mut().push((ms, penalty)));
 
         timer.key_down("space", 0.0);
-        timer.update(300.0);
-        timer.key_up("space", 320.0);
-        timer.key_down("x", 1_320.0);
+        timer.update(H);
+        timer.key_up("space", H + 20.0);
+        timer.key_down("x", H + 1_020.0);
         assert_eq!(solved.borrow().len(), 1);
 
-        timer.key_up("space", 1_400.0);
-        timer.key_down("space", 1_500.0);
-        timer.update(1_800.0);
-        timer.key_up("space", 1_820.0);
-        timer.key_down("y", 2_820.0);
+        timer.key_up("space", H + 1_100.0);
+        timer.key_down("space", H + 1_200.0);
+        timer.update(H + 1_200.0 + H);
+        timer.key_up("space", H + 1_220.0 + H);
+        timer.key_down("y", H + 2_220.0 + H);
         assert_eq!(solved.borrow().len(), 2);
         assert_eq!(solved.borrow()[1], (1_000.0, None));
     }
@@ -882,9 +883,9 @@ mod tests {
     fn reset_clears_the_result_and_held_keys() {
         let mut timer = no_inspection();
         timer.key_down("space", T0);
-        timer.update(T0 + 300.0);
-        timer.key_up("space", T0 + 320.0);
-        timer.key_down("x", T0 + 1_320.0);
+        timer.update(T0 + H);
+        timer.key_up("space", T0 + H + 20.0);
+        timer.key_down("x", T0 + H + 1_020.0);
         assert_eq!(timer.last_result_ms(), Some(1_000.0));
 
         timer.reset(T0 + 2_000.0);
@@ -918,9 +919,9 @@ mod tests {
         timer.update(t0 + 1_100.0);
         assert_eq!(*seen.borrow().last().unwrap(), 1_100.0);
 
-        timer.update(t0 + 1_400.0);
+        timer.update(t0 + 1_000.0 + H);
         assert_eq!(timer.state(), TimerState::Ready);
-        assert_eq!(*seen.borrow().last().unwrap(), 1_400.0);
+        assert_eq!(*seen.borrow().last().unwrap(), 1_000.0 + H);
 
         timer.update(t0 + 2_000.0);
         assert_eq!(*seen.borrow().last().unwrap(), 2_000.0);
@@ -954,7 +955,7 @@ mod tests {
         let t0 = start_inspection(&mut timer, T0);
 
         timer.key_down("space", t0 + 1_000.0);
-        timer.key_up("space", t0 + 1_400.0);
+        timer.key_up("space", t0 + 1_000.0 + H + 50.0);
         timer.key_down("space", t0 + 2_000.0);
         assert_eq!(timer.state(), TimerState::Stopped);
 
@@ -1029,7 +1030,7 @@ mod tests {
 
         timer.update(t0 + 4_000.0);
         timer.key_down("space", t0 + 5_000.0);
-        timer.key_up("space", t0 + 5_400.0);
+        timer.key_up("space", t0 + 5_000.0 + H + 50.0);
         assert_eq!(timer.state(), TimerState::Running);
 
         timer.update(t0 + 8_000.0);
@@ -1051,7 +1052,7 @@ mod tests {
         assert_eq!(*cues.borrow(), vec![InspectionCue::Cue8s]);
 
         timer.key_down("space", t0 + 9_000.0);
-        timer.key_up("space", t0 + 9_400.0);
+        timer.key_up("space", t0 + 9_000.0 + H + 50.0);
         assert_eq!(timer.state(), TimerState::Running);
 
         timer.update(t0 + 12_000.0);
@@ -1074,7 +1075,7 @@ mod tests {
             let t0 = start_inspection(&mut timer, T0);
             let release_at = t0 + elapsed;
 
-            timer.key_down("space", release_at - 350.0);
+            timer.key_down("space", release_at - H - 50.0);
             timer.key_up("space", release_at);
             assert_eq!(timer.state(), TimerState::Running);
             assert_eq!(timer.snapshot(release_at).penalty, expected);
@@ -1089,7 +1090,7 @@ mod tests {
         let mut timer = Timer::new();
         let t0 = start_inspection(&mut timer, T0);
         let release_at = t0 + 15_000.0;
-        timer.key_down("space", release_at - 350.0);
+        timer.key_down("space", release_at - H - 50.0);
         timer.key_up("space", release_at);
         timer.key_down("q", release_at + 1_500.0);
 
@@ -1160,10 +1161,10 @@ mod tests {
         // The stale "a" from before the focus loss must not suppress the next
         // key-down once a run is under way.
         timer.key_down("space", T0 + 100.0);
-        timer.update(T0 + 400.0);
-        timer.key_up("space", T0 + 420.0);
+        timer.update(T0 + 100.0 + H);
+        timer.key_up("space", T0 + 100.0 + H + 20.0);
         assert_eq!(timer.state(), TimerState::Running);
-        timer.key_down("a", T0 + 520.0);
+        timer.key_down("a", T0 + 100.0 + H + 120.0);
         assert_eq!(timer.state(), TimerState::Stopped);
         assert_eq!(timer.last_result_ms(), Some(100.0));
     }
@@ -1177,10 +1178,10 @@ mod tests {
         assert!(!timer.inspection_enabled());
 
         timer.key_down("space", T0);
-        timer.key_up("space", T0 + 400.0);
+        timer.key_up("space", T0 + H + 50.0);
         assert_eq!(timer.state(), TimerState::Running);
-        assert_eq!(timer.snapshot(T0 + 400.0).inspection_ms, 0.0);
-        assert_eq!(timer.snapshot(T0 + 400.0).penalty, None);
+        assert_eq!(timer.snapshot(T0 + H + 50.0).inspection_ms, 0.0);
+        assert_eq!(timer.snapshot(T0 + H + 50.0).penalty, None);
     }
 
     #[test]
@@ -1198,9 +1199,9 @@ mod tests {
         timer.key_down("space", t1 + 1_000.0);
         timer.set_inspection(false, t1 + 1_100.0);
         assert_eq!(timer.state(), TimerState::Holding);
-        timer.key_up("space", t1 + 1_500.0);
+        timer.key_up("space", t1 + 1_000.0 + H + 50.0);
         assert_eq!(timer.state(), TimerState::Running);
-        assert_eq!(timer.snapshot(t1 + 1_500.0).penalty, None);
+        assert_eq!(timer.snapshot(t1 + 1_000.0 + H + 50.0).penalty, None);
     }
 
     #[test]
@@ -1259,9 +1260,9 @@ mod tests {
         timer.set_hold_threshold(f64::NAN);
 
         timer.key_down("space", T0);
-        timer.update(T0 + 250.0);
+        timer.update(T0 + H - 1.0);
         assert_eq!(timer.state(), TimerState::Holding);
-        timer.update(T0 + 300.0);
+        timer.update(T0 + H);
         assert_eq!(timer.state(), TimerState::Ready);
     }
 

@@ -1131,7 +1131,7 @@ mod tests {
         store.save_preferences(&Preferences::default());
         let preferences = fs::read_to_string(store.preferences_path()).expect("prefs");
         assert!(
-            preferences.starts_with("{\n  \"version\": 1,\n  \"holdThresholdMs\": 300,"),
+            preferences.starts_with("{\n  \"version\": 1,\n  \"holdThresholdMs\": 550,"),
             "got {preferences}"
         );
         assert!(!preferences.contains(".0"), "got {preferences}");

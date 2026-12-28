@@ -298,6 +298,14 @@ msgid "How long Space must be held to start the timer"
 msgstr "启动计时器需要按住空格的时间"
 
 #: src/locales/en.rs:114
+msgid "Reset"
+msgstr "重置"
+
+#: src/locales/en.rs:115
+msgid "Reset hold time to default"
+msgstr "将按住时长恢复为默认值"
+
+#: src/locales/en.rs:116
 msgid "Mouse control"
 msgstr "鼠标控制"
 

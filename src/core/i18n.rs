@@ -133,6 +133,8 @@ pub enum MessageKey {
     PrefsCuesSubtitle,
     PrefsHold,
     PrefsHoldSubtitle,
+    PrefsHoldReset,
+    PrefsHoldResetTooltip,
     PrefsMouse,
     PrefsMouseSubtitle,
     PrefsStackmatGroup,
@@ -296,7 +298,7 @@ pub enum MessageKey {
 impl MessageKey {
     /// Every key, in declaration order: what the template generator and the
     /// catalog tests walk.
-    pub const ALL: [MessageKey; 227] = [
+    pub const ALL: [MessageKey; 229] = [
         MessageKey::AppName,
         MessageKey::AppAboutComments,
         MessageKey::AppAboutBuiltWith,
@@ -366,6 +368,8 @@ impl MessageKey {
         MessageKey::PrefsCuesSubtitle,
         MessageKey::PrefsHold,
         MessageKey::PrefsHoldSubtitle,
+        MessageKey::PrefsHoldReset,
+        MessageKey::PrefsHoldResetTooltip,
         MessageKey::PrefsMouse,
         MessageKey::PrefsMouseSubtitle,
         MessageKey::PrefsStackmatGroup,
