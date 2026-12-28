@@ -1,5 +1,20 @@
 use super::*;
 
+/// Everything the after-paint layout pass reads. When none of these changed
+/// since the last pass, running `layout_for` and the compare-first writers
+/// again can change nothing.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct LayoutCache {
+    width: f64,
+    height: f64,
+    content: Option<ContentSize>,
+    scales: SizeScales,
+    band: (f64, f64),
+    shows_sidebar: bool,
+    collapsed: bool,
+    chrome_hidden: bool,
+}
+
 impl App {
     pub(super) fn layout_now(&self) {
         self.layout_in_band(None);
@@ -45,12 +60,21 @@ impl App {
         }
         let (band_min, band_max) = self.layout_band.get();
         width = width.clamp(band_min, band_max);
-        let prefs = self.preferences.borrow();
+        let scales = {
+            let prefs = self.preferences.borrow();
+            SizeScales {
+                timer: prefs.timer_scale,
+                scramble: prefs.scramble_scale,
+                diagram: prefs.diagram_scale,
+            }
+        };
+        let shows_sidebar = self.split.shows_sidebar();
+        let collapsed = self.split.is_collapsed();
         let content = {
             let main_width = self.main_content.width() as f64;
             let main_height = self.main_content.height() as f64;
             if main_width > 0.0 && main_height > 0.0 {
-                let docked = width > BREAKPOINTS.drawer_max && self.split.shows_sidebar();
+                let docked = width > BREAKPOINTS.drawer_max && shows_sidebar;
                 let gap = if docked {
                     (self.split.width() as f64 - main_width).max(0.0)
                 } else {
@@ -61,17 +85,22 @@ impl App {
                 None
             }
         };
-        let plan = layout_for(
+        let key = LayoutCache {
             width,
             height,
             content,
-            SizeScales {
-                timer: prefs.timer_scale,
-                scramble: prefs.scramble_scale,
-                diagram: prefs.diagram_scale,
-            },
-        );
-        drop(prefs);
+            scales,
+            band: (band_min, band_max),
+            shows_sidebar,
+            collapsed,
+            chrome_hidden: self.chrome_hidden.get(),
+        };
+        if self.layout_cache.get() == Some(key) {
+            return;
+        }
+        self.layout_cache.set(Some(key));
+
+        let plan = layout_for(width, height, content, scales);
 
         if self.split.is_collapsed() != plan.drawer {
             self.split.set_collapsed(plan.drawer);

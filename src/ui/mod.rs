@@ -221,6 +221,7 @@ struct App {
     /// clamp keeps a stale, wider allocation from undoing the tier the band
     /// already chose.
     layout_band: Cell<(f64, f64)>,
+    layout_cache: Cell<Option<layout::LayoutCache>>,
     /// The scramble text took the content area from the timer and diagram.
     scramble_expanded: Cell<bool>,
     /// The timer owns the view (arming through solving).

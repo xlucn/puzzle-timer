@@ -291,6 +291,7 @@ pub fn build_window(application: &adw::Application) {
         selectors_in_row: Cell::new(false),
         placed_diagram: Cell::new(None),
         layout_band: Cell::new((0.0, f64::MAX)),
+        layout_cache: Cell::new(None),
         scramble_expanded: Cell::new(false),
         chrome_hidden: Cell::new(false),
         sidebar_was_shown: Cell::new(true),
