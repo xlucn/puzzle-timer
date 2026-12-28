@@ -1,13 +1,13 @@
 //! The big timer readout, its hint line and the averages strip.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
 
 use crate::core::i18n::{MessageKey, Param, t, t0};
-use crate::core::time::{format_inspection, format_solve, format_time};
+use crate::core::time::{Penalty, format_inspection, format_solve, format_time};
 use crate::core::timer::{INSPECTION_DNF_MS, TimerSnapshot, TimerState};
 
 use super::font_size::FontSize;
@@ -37,6 +37,33 @@ fn state_class(state: TimerState) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct LabelInputs {
+    state: TimerState,
+    elapsed_bits: u64,
+    inspection_bits: u64,
+    penalty: Option<Penalty>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct HintInputs {
+    state: TimerState,
+    external: bool,
+    unavailable: bool,
+}
+
+/// What the readout last painted. Rendering is called from every timer frame
+/// and from each input event; unchanged text and classes must not re-apply
+/// GTK properties.
+struct RenderCache {
+    label_inputs: Option<LabelInputs>,
+    label_text: String,
+    label_state: Option<TimerState>,
+    label_expired: bool,
+    hint_inputs: Option<HintInputs>,
+    hint_text: String,
+}
+
 pub struct TimerView {
     pub widget: gtk::Box,
     label: gtk::Label,
@@ -46,6 +73,7 @@ pub struct TimerView {
     chrome_visible: Cell<bool>,
     external_input: Cell<bool>,
     unavailable: Cell<bool>,
+    cache: RefCell<RenderCache>,
 }
 
 impl TimerView {
@@ -55,8 +83,9 @@ impl TimerView {
             .css_classes(["timer-display", "numeric", "state-idle"])
             .build();
 
+        let idle_hint = t0(MessageKey::TimerHintIdle);
         let hint = gtk::Label::builder()
-            .label(t0(MessageKey::TimerHintIdle))
+            .label(&idle_hint)
             .css_classes(["dim-label"])
             .build();
 
@@ -81,6 +110,18 @@ impl TimerView {
             chrome_visible: Cell::new(true),
             external_input: Cell::new(false),
             unavailable: Cell::new(false),
+            cache: RefCell::new(RenderCache {
+                label_inputs: None,
+                label_text: "0.00".into(),
+                label_state: Some(TimerState::Idle),
+                label_expired: false,
+                hint_inputs: Some(HintInputs {
+                    state: TimerState::Idle,
+                    external: false,
+                    unavailable: false,
+                }),
+                hint_text: idle_hint,
+            }),
         })
     }
 
@@ -115,43 +156,75 @@ impl TimerView {
     /// hold that starts the run; a stopped solve shows its graded result, so
     /// the readout always matches what the list records.
     pub fn render(&self, snapshot: &TimerSnapshot) {
-        let in_inspection = snapshot.state == TimerState::Inspecting
-            || (snapshot.inspection_ms > 0.0
-                && matches!(snapshot.state, TimerState::Holding | TimerState::Ready));
+        let mut cache = self.cache.borrow_mut();
 
-        let text = if in_inspection {
-            format_inspection(snapshot.inspection_ms)
-        } else if snapshot.state == TimerState::Stopped && snapshot.penalty.is_some() {
-            format_solve(snapshot.elapsed_ms, snapshot.penalty)
-        } else {
-            format_time(snapshot.elapsed_ms, false)
+        let label_inputs = LabelInputs {
+            state: snapshot.state,
+            elapsed_bits: snapshot.elapsed_ms.to_bits(),
+            inspection_bits: snapshot.inspection_ms.to_bits(),
+            penalty: snapshot.penalty,
         };
+        if cache.label_inputs != Some(label_inputs) {
+            cache.label_inputs = Some(label_inputs);
+            let in_inspection = snapshot.state == TimerState::Inspecting
+                || (snapshot.inspection_ms > 0.0
+                    && matches!(snapshot.state, TimerState::Holding | TimerState::Ready));
 
-        self.label.set_label(&text);
-        let mut classes = vec!["timer-display", "numeric", state_class(snapshot.state)];
-        if in_inspection && snapshot.inspection_ms >= INSPECTION_DNF_MS {
-            classes.push("expired");
-        }
-        self.label.set_css_classes(&classes);
-        let external = self.external_input.get();
-        let hint = if external {
-            if snapshot.state == TimerState::Running {
-                MessageKey::TimerHintExternalRunning
+            let text = if in_inspection {
+                format_inspection(snapshot.inspection_ms)
+            } else if snapshot.state == TimerState::Stopped && snapshot.penalty.is_some() {
+                format_solve(snapshot.elapsed_ms, snapshot.penalty)
             } else {
-                MessageKey::TimerHintExternalIdle
+                format_time(snapshot.elapsed_ms, false)
+            };
+            if cache.label_text != text {
+                self.label.set_label(&text);
+                cache.label_text = text;
             }
-        } else {
-            hint_for(snapshot.state)
+
+            let expired = in_inspection && snapshot.inspection_ms >= INSPECTION_DNF_MS;
+            if cache.label_state != Some(snapshot.state) || cache.label_expired != expired {
+                let mut classes = vec!["timer-display", "numeric", state_class(snapshot.state)];
+                if expired {
+                    classes.push("expired");
+                }
+                self.label.set_css_classes(&classes);
+                cache.label_state = Some(snapshot.state);
+                cache.label_expired = expired;
+            }
+        }
+
+        let external = self.external_input.get();
+        let unavailable = self.unavailable.get();
+        let hint_inputs = HintInputs {
+            state: snapshot.state,
+            external,
+            unavailable,
         };
-        let hint = t0(hint);
-        self.hint.set_label(&if self.unavailable.get() {
-            t(
-                MessageKey::TimerHintUnavailable,
-                &[("hint", Param::Text(&hint))],
-            )
-        } else {
-            hint
-        });
-        self.hint.set_css_classes(&["dim-label"]);
+        if cache.hint_inputs != Some(hint_inputs) {
+            cache.hint_inputs = Some(hint_inputs);
+            let hint = if external {
+                if snapshot.state == TimerState::Running {
+                    MessageKey::TimerHintExternalRunning
+                } else {
+                    MessageKey::TimerHintExternalIdle
+                }
+            } else {
+                hint_for(snapshot.state)
+            };
+            let hint = t0(hint);
+            let hint = if unavailable {
+                t(
+                    MessageKey::TimerHintUnavailable,
+                    &[("hint", Param::Text(&hint))],
+                )
+            } else {
+                hint
+            };
+            if cache.hint_text != hint {
+                self.hint.set_label(&hint);
+                cache.hint_text = hint;
+            }
+        }
     }
 }

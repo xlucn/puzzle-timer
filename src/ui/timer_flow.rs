@@ -87,8 +87,10 @@ impl App {
     /// returns when the timer is idle or stopped.
     pub(super) fn apply_timer_focus(&self, snapshot: &TimerSnapshot) {
         let focused = !matches!(snapshot.state, TimerState::Idle | TimerState::Stopped);
-        self.cancel_inspection
-            .set_visible(snapshot.state == TimerState::Inspecting);
+        let inspecting = snapshot.state == TimerState::Inspecting;
+        if self.cancel_inspection.is_visible() != inspecting {
+            self.cancel_inspection.set_visible(inspecting);
+        }
         // The timer owns the view: an expanded scramble would otherwise leave
         // the content area blank when the panel hides for arming.
         if focused {
