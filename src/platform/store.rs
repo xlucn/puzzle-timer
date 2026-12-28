@@ -82,7 +82,10 @@ struct PreferencesFile<'a> {
 /// blank one.
 fn document<T: serde::Serialize>(value: &T) -> Option<String> {
     match serde_json::to_string_pretty(value) {
-        Ok(json) => Some(format!("{json}\n")),
+        Ok(mut json) => {
+            json.push('\n');
+            Some(json)
+        }
         Err(error) => {
             eprintln!("[store] could not serialise document: {error}");
             None
