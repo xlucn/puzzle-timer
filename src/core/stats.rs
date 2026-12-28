@@ -16,6 +16,8 @@
 //! maps solves through [`effective_ms`] first, so +2 and DNF are already
 //! folded in and DNF is [`f64::INFINITY`].
 
+use std::collections::VecDeque;
+
 use super::session::Solve;
 use super::time::effective_ms;
 
@@ -202,50 +204,54 @@ pub fn current_window_from_solves(solves: &[Solve], kind: StatKind) -> f64 {
     mean_window(&values, trim_l, trim_r)
 }
 
-/// Index of the first element ≥ `value` (Infinity sorts last).
-fn lower_bound(values: &[f64], value: f64) -> usize {
-    let mut low = 0;
-    let mut high = values.len();
-    while low < high {
-        let mid = (low + high) / 2;
-        if values[mid] < value {
-            low = mid + 1;
-        } else {
-            high = mid;
-        }
-    }
-    low
-}
-
-/// A sliding window kept in ascending order, with its trimmed mean readable
-/// in O(1): `finite_sum` and `infinity_count` make the kept span's sum a
-/// couple of subtractions, because the trim count is tiny and fixed (1 for
-/// every aoN).
+/// A fixed-size sliding window with O(1) amortized updates and trimmed mean.
 ///
-/// DNFs are ∞ and therefore always occupy the end: if more of them survive
-/// than `trim_r`, the window's mean is ∞ — exactly [`mean_window`]'s rule.
-struct SortedWindow {
-    values: Vec<f64>,
-    finite_sum: f64,
-    infinity_count: usize,
+/// The specifications trim zero or one value from either end, so only the
+/// current minimum and maximum are needed; monotone queues track those and
+/// `finite_sum`/`infinity_count` make the kept sum a couple of subtractions.
+/// DNFs are ∞ and sort last: if more survive than `trim_r`, the mean is ∞ —
+/// exactly [`mean_window`]'s rule.
+struct SlidingWindow {
+    size: usize,
     trim_l: usize,
     trim_r: usize,
+    finite_sum: f64,
+    infinity_count: usize,
+    minima: VecDeque<(usize, f64)>,
+    maxima: VecDeque<(usize, f64)>,
 }
 
-impl SortedWindow {
-    fn new(trim_l: usize, trim_r: usize) -> Self {
+impl SlidingWindow {
+    fn new(size: usize, trim_l: usize, trim_r: usize) -> Self {
+        debug_assert!(trim_l <= 1 && trim_r <= 1);
         Self {
-            values: Vec::new(),
-            finite_sum: 0.0,
-            infinity_count: 0,
+            size,
             trim_l,
             trim_r,
+            finite_sum: 0.0,
+            infinity_count: 0,
+            minima: VecDeque::new(),
+            maxima: VecDeque::new(),
         }
     }
 
-    fn add(&mut self, value: f64) {
-        let index = lower_bound(&self.values, value);
-        self.values.insert(index, value);
+    fn add(&mut self, index: usize, value: f64) {
+        while self
+            .minima
+            .back()
+            .is_some_and(|&(_, last)| last.total_cmp(&value) != std::cmp::Ordering::Less)
+        {
+            self.minima.pop_back();
+        }
+        self.minima.push_back((index, value));
+        while self
+            .maxima
+            .back()
+            .is_some_and(|&(_, last)| last.total_cmp(&value) != std::cmp::Ordering::Greater)
+        {
+            self.maxima.pop_back();
+        }
+        self.maxima.push_back((index, value));
         if value.is_finite() {
             self.finite_sum += value;
         } else {
@@ -253,13 +259,13 @@ impl SortedWindow {
         }
     }
 
-    fn remove(&mut self, value: f64) {
-        let index = lower_bound(&self.values, value);
-        if self.values.get(index).copied() != Some(value) {
-            debug_assert!(false, "SortedWindow::remove called with an absent value");
-            return;
+    fn expire(&mut self, index: usize, value: f64) {
+        if self.minima.front().is_some_and(|&(at, _)| at == index) {
+            self.minima.pop_front();
         }
-        self.values.remove(index);
+        if self.maxima.front().is_some_and(|&(at, _)| at == index) {
+            self.maxima.pop_front();
+        }
         if value.is_finite() {
             self.finite_sum -= value;
         } else {
@@ -268,8 +274,7 @@ impl SortedWindow {
     }
 
     fn mean(&self) -> f64 {
-        let len = self.values.len();
-        let kept = len as isize - self.trim_l as isize - self.trim_r as isize;
+        let kept = self.size as isize - self.trim_l as isize - self.trim_r as isize;
         if kept <= 0 {
             return f64::NAN;
         }
@@ -277,14 +282,18 @@ impl SortedWindow {
             return f64::INFINITY;
         }
         let mut sum = self.finite_sum;
-        for &value in &self.values[..self.trim_l] {
-            if value.is_finite() {
-                sum -= value;
+        if self.trim_l == 1 {
+            if let Some(&(_, minimum)) = self.minima.front() {
+                if minimum.is_finite() {
+                    sum -= minimum;
+                }
             }
         }
-        for &value in &self.values[len - self.trim_r..] {
-            if value.is_finite() {
-                sum -= value;
+        if self.trim_r == 1 && self.infinity_count == 0 {
+            if let Some(&(_, maximum)) = self.maxima.front() {
+                if maximum.is_finite() {
+                    sum -= maximum;
+                }
             }
         }
         sum / kept as f64
@@ -314,11 +323,11 @@ pub fn window_at_each(times: &[f64], kind: StatKind) -> Vec<f64> {
         return out;
     }
 
-    let mut window = SortedWindow::new(trim_l, trim_r);
+    let mut window = SlidingWindow::new(size, trim_l, trim_r);
     for end in 0..times.len() {
-        window.add(times[end]);
+        window.add(end, times[end]);
         if end >= size {
-            window.remove(times[end - size]);
+            window.expire(end - size, times[end - size]);
         }
         if end + 1 >= size {
             out[end] = window.mean();
