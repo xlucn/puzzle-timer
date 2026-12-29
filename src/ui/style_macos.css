@@ -1,0 +1,7 @@
+/*
+ * macOS masks the window at the system corner radius; drawing a separate CSS
+ * radius inside that mask leaves a transparent slice at each corner.
+ */
+window.csd {
+  border-radius: 0;
+}

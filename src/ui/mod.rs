@@ -266,5 +266,17 @@ pub fn load_css() {
             &provider,
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
+
+        // Above libadwaita's stylesheet, which is also at APPLICATION priority.
+        #[cfg(target_os = "macos")]
+        {
+            let macos = gtk::CssProvider::new();
+            macos.load_from_string(include_str!("style_macos.css"));
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &macos,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+            );
+        }
     }
 }

@@ -18,12 +18,6 @@ pub fn build_window(application: &adw::Application) {
         .height_request(BREAKPOINTS.min_height as i32)
         .build();
 
-    // macOS clips the window at its own corner radius; a CSS radius inside
-    // that clip leaves transparent corners, so defer rounding to the clip.
-    if gtk4::prelude::WidgetExt::display(&window).backend().is_macos() {
-        window.add_css_class("macos");
-    }
-
     let slot: AppSlot = Rc::default();
 
     // ---- timer, strip, scramble panel -------------------------------------
